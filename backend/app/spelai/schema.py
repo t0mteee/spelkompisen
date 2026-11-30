@@ -13,7 +13,11 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = "spelai-schema-v1"
+SCHEMA_VERSION = "spelai-schema-v2"
+# v2 (nattpasset 2026-11-30): spelai_inbox.klartext_json — agentens klartext
+# (vad, påverkan, utan svar) försvann tyst i validera(). Additiv och nullbar:
+# äldre poster har NULL och appen faller tillbaka på `varfor`.
+ADDITIVE_COLUMNS = (("spelai_inbox", "klartext_json", "TEXT"),)
 
 TABLES = (
     "spelai_state", "spelai_event", "spelai_input", "spelai_pool_proposal",
@@ -138,7 +142,8 @@ CREATE TABLE IF NOT EXISTS spelai_inbox (
     sista_tid       TEXT,
     file_name       TEXT,
     payload_hash    TEXT NOT NULL,
-    created_at      TEXT NOT NULL
+    created_at      TEXT NOT NULL,
+    klartext_json   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS spelai_inbox_answer (
@@ -237,6 +242,22 @@ def tables_exist(conn: sqlite3.Connection, tables=TABLES) -> bool:
     return all(table in names for table in tables)
 
 
+def has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def add_missing_columns(conn: sqlite3.Connection) -> list[str]:
+    """Additiva kolumner för en databas skapad med en äldre schemaversion."""
+    added = []
+    for table, column, decl in ADDITIVE_COLUMNS:
+        if not has_column(conn, table, column):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            added.append(f"{table}.{column}")
+    conn.commit()
+    return added
+
+
 def apply_schema(conn: sqlite3.Connection) -> None:
     """Skapa tabellerna. ENBART för migreringsskriptet och testerna."""
     conn.executescript("BEGIN IMMEDIATE;\n" + FULL_SCHEMA + "\nCOMMIT;")
+    add_missing_columns(conn)

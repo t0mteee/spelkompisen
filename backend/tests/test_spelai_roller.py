@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -54,6 +55,11 @@ class Base(unittest.TestCase):
         self.conn = self.store.conn
         self.vakt = self.root / "vakt.json"
         self.agent_data = self.root / "spel-ai-data"
+        self.agent_repo = self.root / "spel-ai-kompisen"
+        # Aldrig det riktiga agentrepot: dess strategier.md styr granskningen.
+        patcher = mock.patch.object(roller, "AGENT_REPO", self.agent_repo)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.calls = []
 
     def tearDown(self):
@@ -67,7 +73,8 @@ class Base(unittest.TestCase):
         return kor
 
     def due(self, now):
-        return roller.due(self.conn, now, vakt_path=self.vakt, agent_data=self.agent_data)
+        return roller.due(self.conn, now, vakt_path=self.vakt, agent_data=self.agent_data,
+                          agent_repo=self.agent_repo)
 
     def uppgifter(self, now):
         return [p["uppgift"] for p in self.due(now)]
@@ -189,8 +196,10 @@ class DueTests(Base):
         lock_path = self.root / "roller.lock"
         with open(lock_path, "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            self.assertEqual([], roller.due(self.conn, SONDAG_12, lock_path=lock_path))
-        self.assertEqual(3, len(roller.due(self.conn, SONDAG_12, lock_path=lock_path)))
+            self.assertEqual([], roller.due(self.conn, SONDAG_12, lock_path=lock_path,
+                                            agent_repo=self.agent_repo))
+        self.assertEqual(3, len(roller.due(self.conn, SONDAG_12, lock_path=lock_path,
+                                           agent_repo=self.agent_repo)))
 
     def test_kvot_slut_loggas_en_gang_per_dygn(self):
         tio = dt.datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
@@ -554,6 +563,44 @@ class RiktigKorareTests(unittest.TestCase):
         time.sleep(0.2)
         with self.assertRaises(ProcessLookupError):
             os.kill(barn, 0)                                     # barnbarnet dog också
+
+
+class GranskningTests(Base):
+    """Dödläge #1 (nattpasset 2026-11-30): Granskaren schemaläggs."""
+
+    def skriv(self, namn, text):
+        path = self.agent_repo / namn
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_vantande_post_ger_en_granskning_per_dygn(self):
+        self.skriv("agent/strategier.md", "| x | y | z | väntar på Granskaren; ingen kod |")
+        poster = [p for p in self.due(SONDAG_12) if p["typ"] == "granskning"]
+        self.assertEqual(1, len(poster))
+        post = poster[0]
+        self.assertEqual(("granskaren", "opus", "high"),
+                         (post["roll"], post["model"], post["effort"]))
+        self.assertIn("agent/strategier.md", post["prompt"])
+        roller.run(self.conn, post, runner=self.runner(), now_fn=lambda: SONDAG_12)
+        self.assertNotIn("granskning", [p["typ"] for p in self.due(SONDAG_12)])
+        imorgon = SONDAG_12 + dt.timedelta(days=1)
+        self.assertIn("granskning", [p["typ"] for p in self.due(imorgon)])
+
+    def test_begaransfil_vinner_och_ny_version_av_filen_ar_ny(self):
+        self.skriv("agent/strategier.md", "väntar på Granskaren")
+        fil = self.skriv("agent/granskning/live-v04.md", "Pröva live-ou-v0.4")
+        poster = [p for p in self.due(SONDAG_12) if p["typ"] == "granskning"]
+        self.assertEqual(["granskning:live-v04.md"], [p["uppgift"] for p in poster])
+        roller.run(self.conn, poster[0], runner=self.runner(), now_fn=lambda: SONDAG_12)
+        import os
+        os.utime(fil, (fil.stat().st_mtime + 60, fil.stat().st_mtime + 60))
+        poster = [p for p in self.due(SONDAG_12) if p["typ"] == "granskning"]
+        self.assertEqual(["granskning:live-v04.md"], [p["uppgift"] for p in poster])
+
+    def test_inget_vantar_ingen_granskning(self):
+        self.skriv("agent/strategier.md", "Allt granskat.")
+        self.assertNotIn("granskning", [p["typ"] for p in self.due(SONDAG_12)])
 
 
 if __name__ == "__main__":

@@ -222,6 +222,7 @@ class ReglerTests(Base):
     def test_varje_regel_avvisar(self):
         fall = {
             "insatsen ligger utanför 50–200 kr": [{"stake_kr": 40}, {"stake_kr": 250}],
+            "insatsen måste vara jämna 50 kr": [{"stake_kr": 75}, {"stake_kr": 120.5}],
             "priset hör inte till varvet": [{"price_id": 8}],
             "price_id saknas": [{"price_id": None}],
             "linan eller tecknet stämmer inte med priset": [{"line": 3.5}, {"sign": "U"}],

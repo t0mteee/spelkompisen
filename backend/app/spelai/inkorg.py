@@ -46,6 +46,12 @@ MAX_FILE_BYTES = 64 * 1024
 MAX_ALTERNATIV = 8
 ID_RE = re.compile(r"^[A-Za-z0-9._:\-]{1,100}$")
 LIMITS = {"kalla": 60, "rubrik": 200, "varfor": 4000}
+# Klartext och följd (nattpasset 2026-11-30, dödläge #3): validera() strök
+# båda tyst, så agentens mobilkort saknade klartext och genomförandet fick
+# aldrig alternativets följd. Nu bevaras de, med samma längdtak som texten.
+KLARTEXT_FALT = ("vad", "paverkan", "utan_svar")
+KLARTEXT_MAX = 300
+FOLJD_MAX = 200
 BROWSER_MARKERS = ("Mozilla/",)
 
 
@@ -73,7 +79,8 @@ def validera(data) -> dict:
     if typ not in FIL_TYPER:
         raise Ogiltig(f"fältet 'typ' måste vara ett av {', '.join(FIL_TYPER)}")
     out = {"external_id": ext_id, "typ": typ, "kalla": _text(data, "kalla"),
-           "rubrik": _text(data, "rubrik"), "varfor": _text(data, "varfor")}
+           "rubrik": _text(data, "rubrik"), "varfor": _text(data, "varfor"),
+           "klartext": _klartext(data.get("klartext"))}
     if typ == "driftsattning":
         from . import driftsattning
         try:
@@ -97,6 +104,12 @@ def validera(data) -> dict:
         if not isinstance(rec, bool):
             raise Ogiltig(f"alternativ {index}: 'rekommenderas' måste vara true/false")
         item = {"text": alt["text"].strip()[:500], "rekommenderas": rec}
+        foljd = alt.get("foljd")
+        if foljd is not None:
+            if not isinstance(foljd, str):
+                raise Ogiltig(f"alternativ {index}: 'foljd' måste vara text")
+            if foljd.strip():
+                item["foljd"] = foljd.strip()[:FOLJD_MAX]
         if "kvot" in alt:
             kvot = alt["kvot"]
             if not isinstance(kvot, int) or isinstance(kvot, bool) or kvot < 0:
@@ -108,6 +121,23 @@ def validera(data) -> dict:
     out["alternativ"] = clean
     out["sista_tid"] = _sista_tid(data)
     return out
+
+
+def _klartext(value) -> Optional[dict]:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise Ogiltig("'klartext' måste vara ett objekt med vad/paverkan/utan_svar")
+    out = {}
+    for key in KLARTEXT_FALT:
+        text = value.get(key)
+        if text is None:
+            continue
+        if not isinstance(text, str):
+            raise Ogiltig(f"'klartext.{key}' måste vara text")
+        if text.strip():
+            out[key] = text.strip()[:KLARTEXT_MAX]
+    return out or None
 
 
 def _sista_tid(data: dict) -> Optional[str]:
@@ -161,13 +191,22 @@ def las_in(conn, utkorg: Path = UTKORG_DEFAULT, *, now: dt.datetime) -> dict:
             report["avvisade"] += 1
             continue
         digest = hashlib.sha256(raw).hexdigest()[:16]
-        cur = conn.execute(
-            "INSERT OR IGNORE INTO spelai_inbox (external_id, typ, kalla, rubrik, "
-            "varfor, alternativ_json, sista_tid, file_name, payload_hash, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (item["external_id"], item["typ"], item["kalla"], item["rubrik"],
-             item["varfor"], json.dumps(item["alternativ"], ensure_ascii=False),
-             item["sista_tid"], path.name, digest, iso(now)))
+        values = (item["external_id"], item["typ"], item["kalla"], item["rubrik"],
+                  item["varfor"], json.dumps(item["alternativ"], ensure_ascii=False),
+                  item["sista_tid"], path.name, digest, iso(now))
+        from . import schema as spelai_schema
+        if spelai_schema.has_column(conn, "spelai_inbox", "klartext_json"):
+            klartext = (json.dumps(item["klartext"], ensure_ascii=False)
+                        if item.get("klartext") else None)
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO spelai_inbox (external_id, typ, kalla, rubrik, "
+                "varfor, alternativ_json, sista_tid, file_name, payload_hash, created_at, "
+                "klartext_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (*values, klartext))
+        else:      # databas före spelai-schema-v2: klartexten kan inte sparas
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO spelai_inbox (external_id, typ, kalla, rubrik, "
+                "varfor, alternativ_json, sista_tid, file_name, payload_hash, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)", values)
         conn.commit()
         _move(path, utkorg / "inlasta", now)
         if cur.rowcount == 1:
@@ -191,6 +230,18 @@ def _effektivt(conn, inbox_id: int) -> Optional[dict]:
     return {"id": row[0], "val": row[1], "kommentar": row[2], "tid": row[3]}
 
 
+def _las_klartext(conn, inbox_id: int) -> Optional[dict]:
+    from . import schema as spelai_schema
+    if not spelai_schema.has_column(conn, "spelai_inbox", "klartext_json"):
+        return None
+    row = conn.execute("SELECT klartext_json FROM spelai_inbox WHERE id=?",
+                       (inbox_id,)).fetchone()
+    try:
+        return json.loads(row[0]) if row and row[0] else None
+    except ValueError:
+        return None
+
+
 def status(conn, item: dict, now: dt.datetime) -> str:
     if _effektivt(conn, item["id"]):
         return "besvarad"
@@ -211,6 +262,7 @@ def lista(conn, *, now: dt.datetime, limit: int = 200) -> list[dict]:
                 "rubrik": row[4], "varfor": row[5],
                 "alternativ": json.loads(row[6]), "sista_tid": row[7],
                 "skapad": row[8]}
+        item["klartext"] = _las_klartext(conn, item["id"])
         item["svar"] = _effektivt(conn, item["id"])
         item["status"] = status(conn, item, now)
         payload = driftsattning.payload_for(item["alternativ"])

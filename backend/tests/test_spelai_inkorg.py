@@ -146,6 +146,42 @@ class InkorgTests(unittest.TestCase):
         ).fetchone()[0])
 
 
+    def test_klartext_och_foljd_bevaras(self):
+        alt = [{"text": "Behåll 8", "rekommenderas": False, "foljd": "  Inget ändras.  "},
+               {"text": "Höj till 10", "rekommenderas": True, "kvot": 10,
+                "foljd": "x" * 500}]
+        klar = {"vad": "Taket för forskningspass.", "paverkan": "Fler pass per vecka.",
+                "utan_svar": "Taket står kvar på 8.", "okand": "tas bort"}
+        self._fil("k.json", _beslut(alternativ=alt, klartext=klar))
+        self.assertEqual(1, inkorg.las_in(self.conn, self.utkorg, now=NOW)["inlasta"])
+        item = inkorg.lista(self.conn, now=NOW)[0]
+        self.assertEqual({"vad": "Taket för forskningspass.", "paverkan": "Fler pass per vecka.",
+                          "utan_svar": "Taket står kvar på 8."}, item["klartext"])
+        self.assertEqual("Inget ändras.", item["alternativ"][0]["foljd"])
+        self.assertEqual(inkorg.FOLJD_MAX, len(item["alternativ"][1]["foljd"]))
+
+    def test_utan_klartext_ar_none(self):
+        self._fil("a.json", _beslut())
+        inkorg.las_in(self.conn, self.utkorg, now=NOW)
+        item = inkorg.lista(self.conn, now=NOW)[0]
+        self.assertIsNone(item["klartext"])
+        self.assertNotIn("foljd", item["alternativ"][0])
+
+    def test_ogiltig_klartext_och_foljd_avvisas(self):
+        with self.assertRaises(inkorg.Ogiltig):
+            inkorg.validera(_beslut(klartext="bara text"))
+        with self.assertRaises(inkorg.Ogiltig):
+            inkorg.validera(_beslut(klartext={"vad": 3}))
+        with self.assertRaises(inkorg.Ogiltig):
+            inkorg.validera(_beslut(alternativ=[{"text": "a", "foljd": ["x"]}]))
+
+    def test_gammal_databas_utan_kolumn_laser_in_utan_klartext(self):
+        self.conn.execute("ALTER TABLE spelai_inbox DROP COLUMN klartext_json")
+        self._fil("k.json", _beslut(klartext={"vad": "x"}))
+        self.assertEqual(1, inkorg.las_in(self.conn, self.utkorg, now=NOW)["inlasta"])
+        self.assertIsNone(inkorg.lista(self.conn, now=NOW)[0]["klartext"])
+
+
 class ApiUtanTabellerTests(unittest.TestCase):
     def test_lasvagar_svarar_tomt(self):
         tmp = tempfile.TemporaryDirectory()

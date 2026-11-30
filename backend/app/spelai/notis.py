@@ -168,6 +168,8 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
         sista_at = utc(sista)
         if sista_at is not None and sista_at < now:
             continue
+        if _besvarat(conn, inbox_id):     # redan besvarat i appen: ingen påminnelse
+            continue
         msg = "Ett nytt beslut väntar på ditt svar"
         if sista_at is not None:
             msg += f" senast {sista_at.astimezone(LOCAL_TZ).strftime('%d/%m %H:%M')}"
@@ -182,6 +184,12 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
 
 GENOMFORANDE_TITEL = {"genomfort": "Beslut genomfört", "ingen_andring": "Beslut: ingen ändring",
                       "aterstallt": "Beslut återställt", "misslyckades": "Beslut misslyckades"}
+
+
+def _besvarat(conn, inbox_id: int) -> bool:
+    """Ett beslut med ett giltigt (ej misstänkt, ej bara kommentar) svar."""
+    from . import inkorg
+    return inkorg._effektivt(conn, inbox_id) is not None
 
 
 def _genomforande_kandidater(conn, *, since: dt.datetime) -> list[dict]:

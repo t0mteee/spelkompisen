@@ -1909,3 +1909,21 @@ Matcher: **15 → 13**. Hela databasens `oddset_odds`: **583 134 → 583 134**.
 Kvarvarande aliasdubbletter: **0**. `PRAGMA integrity_check`: **ok**.
 Tjänsterna startades igen, `/api/health` och Oddsets delhälsa svarade `ok`.
 Produktionscommit: `c2792ff`.
+
+## 2026-11-30 — spelai-schema-v2: `spelai_inbox.klartext_json` (nattpasset, WP-C)
+
+**Varför.** Inkorgen strippade tyst agentens `klartext` (vad/påverkan/utan svar) och
+alternativens `foljd` (granskningen 2026-11-30), så mobilkortet saknade klartext och
+genomförandet fick inte veta följden av varje val.
+
+**Ändring.** `app/spelai/schema.py`: `SCHEMA_VERSION = "spelai-schema-v2"`,
+`ADDITIVE_COLUMNS = (spelai_inbox.klartext_json TEXT)` som läggs till med
+`ALTER TABLE … ADD COLUMN` om den saknas (nullable, inga befintliga rader ändras, append-only-
+triggrarna orörda). `foljd` bärs i `alternativ_json` som förut (bara nya poster).
+
+**Produktionsutfall (23:5xZ).** `scripts/migrera_spelai.py` skapade onlinebackupen
+`data/backups/stryktips-2026-11-30-fore-spelai.db` och lade till `spelai_inbox.klartext_json`.
+Inga tabeller skapades, 24 append-only-triggrar, `facit_start` oförändrad. Skyddade tabeller
+oförändrade (snapshots 576 910, sharp_snapshots 137 636, draws 469, pool_draw_settlement
+8 639, pool_event_settlement 79 722, pool_system_ledger 6 144). `integrity ok`. 19 s.
+Äldre inkorgsposter har `klartext_json = NULL` (ingen bakfyllning).

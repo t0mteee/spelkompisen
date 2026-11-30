@@ -48,6 +48,7 @@ from .tillstand import iso, utc
 START_KR = 10_000.0
 SPARR_KR = 0.0                    # tillgängligt efter spelet får inte bli < 0
 MIN_INSATS_KR, MAX_INSATS_KR = 50.0, 200.0
+INSATS_STEG_KR = 50.0      # Oddsets insatssteg; 75 kr är aldrig ett giltigt spel
 MAX_SPEL_PER_MATCH = 3
 MAX_INSATS_PER_MATCH_KR = 600.0
 MAX_PRIS_ALDER_S = 60
@@ -184,6 +185,8 @@ def prova(spel: dict, priser: dict, i_match: list[dict], kassa_nu: dict,
         return "insatsen saknas"
     if not MIN_INSATS_KR <= stake <= MAX_INSATS_KR:
         return "insatsen ligger utanför 50–200 kr"
+    if stake % INSATS_STEG_KR:
+        return "insatsen måste vara jämna 50 kr"
     if len(i_match) >= MAX_SPEL_PER_MATCH:
         return "redan 3 spel i matchen"
     if sum(float(b["stake_kr"]) for b in i_match) + stake > MAX_INSATS_PER_MATCH_KR:

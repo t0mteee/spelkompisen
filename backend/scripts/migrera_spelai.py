@@ -65,6 +65,10 @@ def migrate(db: Path | str, *, now: dt.datetime | None = None,
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
             (t,)).fetchone()]
         before = _counts(conn)
+        missing_columns = [f"{t}.{c}" for t, c, _ in schema.ADDITIVE_COLUMNS
+                           if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                           "AND name=?", (t,)).fetchone()
+                           and not schema.has_column(conn, t, c)]
         schema.apply_schema(conn)
         if not schema.tables_exist(conn):
             raise RuntimeError("spelai-tabellerna saknas efter migreringen")
@@ -88,7 +92,8 @@ def migrate(db: Path | str, *, now: dt.datetime | None = None,
                 "existed": existed, "triggers": triggers,
                 "facit_start": start, "facit_start_written": start_written,
                 "protected_counts": after, "integrity": check,
-                "schema_version": schema.SCHEMA_VERSION}
+                "schema_version": schema.SCHEMA_VERSION,
+                "added_columns": missing_columns}
     finally:
         conn.close()
 
@@ -120,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"facit_start: {result['facit_start']}"
           f"{' (skriven nu)' if result['facit_start_written'] else ' (fanns)'}")
     print(f"skyddade tabeller oförändrade: {result['protected_counts']}")
+    print(f"nya kolumner: {', '.join(result['added_columns']) or '—'}")
     print(f"integrity {result['integrity']} · {result['schema_version']}")
     return 0
 

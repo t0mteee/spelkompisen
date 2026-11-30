@@ -181,6 +181,22 @@ class NotisTests(unittest.TestCase):
                      link="http://h:5175/")
         self.assertEqual([f"http://h:5175/#/beslut/{inbox_id}"], [s[3] for s in self.sent])
 
+    def test_besvarat_beslut_aviseras_inte(self):
+        self.conn.execute(
+            "INSERT INTO spelai_inbox (external_id, typ, kalla, rubrik, varfor, "
+            "alternativ_json, payload_hash, created_at) VALUES ('b-2', 'beslut', "
+            "'Koordinatorn', 'Rubrik', 'för att', '[{\"text\": \"a\"}]', 'h', ?)",
+            (DAG.strftime("%Y-%m-%dT%H:%M:%SZ"),))
+        inbox_id = self.conn.execute("SELECT id FROM spelai_inbox").fetchone()[0]
+        self.assertIn(f"beslut:{inbox_id}",
+                      {k["key"] for k in notis.kandidater(self.conn, now=DAG)})
+        self.conn.execute(
+            "INSERT INTO spelai_inbox_answer (inbox_id, val, answered_at, misstankt) "
+            "VALUES (?, '0', ?, 0)", (inbox_id, DAG.strftime("%Y-%m-%dT%H:%M:%SZ")))
+        self.conn.commit()
+        self.assertNotIn(f"beslut:{inbox_id}",
+                         {k["key"] for k in notis.kandidater(self.conn, now=DAG)})
+
     def test_testnotis_bokfors_med_adressen(self):
         rep = notis.testnotis(self.conn, now=DAG, sender=self.sender, topic_name="t",
                               link="http://h:5175/", inbox_id=28)
