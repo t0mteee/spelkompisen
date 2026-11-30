@@ -258,8 +258,9 @@ def _ph4_harvest() -> Optional[dict]:
 
 def _ph4_oot(store: Storage) -> list[dict]:
     # Samma beräkning som Historik → prognos använder; ingen egen SQL här.
-    from .main import turnover_prognos
-    rep = turnover_prognos()
+    # Med anroparens store — aldrig DEFAULT_DB (test_gater läste förut prod-DB).
+    from .main import turnover_prognos_for
+    rep = turnover_prognos_for(store)
     harvest = _ph4_harvest()
     out = []
     for product, v in rep.items():

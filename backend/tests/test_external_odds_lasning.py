@@ -98,7 +98,7 @@ class ExternalOddsReadOnlyTests(Fixture, unittest.TestCase):
 
     def call(self, draw, now=None):
         from app import sharp_service
-        with patch.object(main, "Storage", side_effect=lambda: Storage(self.db)), \
+        with patch.object(main, "Storage", side_effect=lambda *a, **k: Storage(self.db)), \
                 patch.object(sharp_service, "collect_pinnacle", _boom), \
                 patch.object(main, "_get_draw", _boom), \
                 patch.object(main, "SvenskaSpel", _boom), \
@@ -184,10 +184,6 @@ class ExternalOddsReadOnlyTests(Fixture, unittest.TestCase):
         self.assertIsNone(main._local_open_draw(self.store, "europatipset", self.NOW))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CollectorStartTests(unittest.TestCase):
     """POST /api/collector/start får aldrig starta en parallell insamlare."""
 
@@ -199,3 +195,7 @@ class CollectorStartTests(unittest.TestCase):
             main.collector_start()
         self.assertEqual(409, caught.exception.status_code)
         self.assertFalse(collector.running)
+
+
+if __name__ == "__main__":
+    unittest.main()

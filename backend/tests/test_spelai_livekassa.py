@@ -650,5 +650,39 @@ class KopplingTests(unittest.TestCase):
         self.assertEqual("chatt", steg[-1])
 
 
+class EuropacupAliasTests(unittest.TestCase):
+    """B1 (nattpasset 2026-11-30): spel 257 och 275 hade rättats av sig själva."""
+
+    def rows(self, home, away, date="2026-11-25"):
+        return [{"date": date, "home": home, "away": away, "home_raw": home,
+                 "away_raw": away, "hg": 2, "ag": 0}]
+
+    def test_flashscores_cupnamn_hittas_via_verifierade_alias(self):
+        from app import oddset_data
+        cases = (("Atlético Madrid", "Viking Stavanger", "Atl. Madrid", "Viking",
+                  "2026-11-25T20:00:00Z", "2026-11-25"),
+                 ("Inter Club d'Escaldes", "FC Köpenhamn", "Inter Escaldes",
+                  "FC Copenhagen", "2026-11-26T20:00:00Z", "2026-11-26"))
+        for home, away, fs_home, fs_away, start, date in cases:
+            with self.subTest(home=home):
+                match = {"league": "champions_league", "home": home, "away": away,
+                         "start": start}
+                with patch.object(oddset_data, "merged_results",
+                                  return_value=self.rows(fs_home, fs_away, date)):
+                    found = livekassa._resultat(None, match)
+                self.assertEqual((2, 0), (found["hg"], found["ag"]))
+
+    def test_tvetydigt_eller_annat_lag_ger_inget(self):
+        from app import oddset_data
+        match = {"league": "champions_league", "home": "Atlético Madrid",
+                 "away": "Viking Stavanger", "start": "2026-11-25T20:00:00Z"}
+        two = self.rows("Atl. Madrid", "Viking") + self.rows("Atl. Madrid", "Viking")
+        with patch.object(oddset_data, "merged_results", return_value=two):
+            self.assertIsNone(livekassa._resultat(None, match))
+        with patch.object(oddset_data, "merged_results",
+                          return_value=self.rows("Real Madrid", "Viking")):
+            self.assertIsNone(livekassa._resultat(None, match))
+
+
 if __name__ == "__main__":
     unittest.main()

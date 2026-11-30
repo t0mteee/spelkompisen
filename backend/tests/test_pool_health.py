@@ -348,10 +348,6 @@ class PoolHealthFreshnessTests(unittest.TestCase):
         self.assertNotIn("4999", current)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BackupAlarmTests(unittest.TestCase):
     """Nattlig backup: larm när kopian saknas, är gammal eller inte publicerats."""
 
@@ -401,3 +397,7 @@ class BackupAlarmTests(unittest.TestCase):
         from scripts import backup_db
         self.assertEqual(backup_db.DEFAULT_ROOT / "status.json",
                          pool_health.BACKUP_STATUS_PATH)
+
+
+if __name__ == "__main__":
+    unittest.main()

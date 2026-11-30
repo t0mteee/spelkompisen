@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import sqlite3
@@ -39,8 +40,36 @@ def _utc_time(value) -> Optional[dt.datetime]:
     return parsed.astimezone(dt.timezone.utc)
 
 
-DEFAULT_DB = Path(os.environ.get("SPELKOMPISEN_DB")
-                  or Path(__file__).resolve().parent.parent / "data" / "stryktips.db")
+PROD_DB = Path(__file__).resolve().parent.parent / "data" / "stryktips.db"
+DEFAULT_DB = Path(os.environ.get("SPELKOMPISEN_DB") or PROD_DB)
+
+
+def _guard_tests_against_prod(path: Path, read_only: bool) -> None:
+    """Säkerhetsspärr (nattpasset 2026-11-30, WP-B): en testkörning får aldrig
+    öppna produktionsdatabasen skrivbar. `tools/kontroll.sh` sätter
+    SPELKOMPISEN_DB; den som kör `unittest discover` utan den stoppas här i
+    stället för att skriva i stryktips.db."""
+    import sys
+    if read_only or "unittest" not in sys.modules:
+        return
+    # Bara när processen ÄR en testkörning (python -m unittest / pytest / en
+    # testfil), aldrig för att ett bibliotek råkar ha importerat unittest.
+    main = sys.modules.get("__main__")
+    spec = getattr(getattr(main, "__spec__", None), "name", "") or ""
+    argv0 = Path(sys.argv[0]).name if sys.argv and sys.argv[0] else ""
+    if not (spec.startswith("unittest") or "pytest" in sys.modules
+            or argv0.startswith("test_") or argv0 in ("unittest", "__main__.py")):
+        return
+    if os.environ.get("SPELKOMPISEN_ALLOW_PROD_IN_TESTS") == "1":
+        return
+    try:
+        same = path.resolve() == PROD_DB.resolve()
+    except OSError:
+        return
+    if same:
+        raise RuntimeError(
+            "Testkörning mot produktionsdatabasen stoppad — kör tools/kontroll.sh "
+            "eller sätt SPELKOMPISEN_DB=$(mktemp -d)/t.db")
 
 RESULT_STATS_SCHEMA = """
 -- Providerstatistik hålls skild från resultatets identitet. En match kan ha
@@ -1205,39 +1234,8 @@ CREATE TABLE IF NOT EXISTS oddset_value_log (
 """ + RESULT_STATS_SCHEMA + PREDICTION_SCHEMA + ABSENCE_SCHEMA + ELO_SCHEMA + V2_FEATURE_SCHEMA + V22_SHADOW_SCHEMA + TEAM_EVENT_SCHEMA + POOL_SETTLEMENT_SCHEMA + POOL_PIT_SCHEMA + POOL_STRENGTH_SHADOW_SCHEMA + LIVE_RADAR_SCHEMA + MATCHBOOK_SCHEMA + BETEXPLORER_SCHEMA
 
 
-class Storage:
-    ODDSET_ELO_COUNTRIES = frozenset(
-        {"SWE", "NOR", "ENG", "ITA", "ESP", "GER"})
-    ODDSET_NO_LINE_KEY = 2_147_483_647
-
-    def __init__(self, db_path: Path | str = DEFAULT_DB, *, read_only: bool = False):
-        self.db_path = Path(db_path)
-        self._bulk = False
-        self.read_only = read_only
-        if read_only:
-            # Rena läsare (driftvakten, app/vakt.py): `mode=ro`, ingen mkdir,
-            # inget schema och inga migreringar. En skrivning ger
-            # OperationalError i stället för att röra databasen.
-            self.conn = sqlite3.connect(
-                f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
-            self.conn.row_factory = sqlite3.Row
-            self.conn.execute("PRAGMA busy_timeout=10000")
-            return
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        # WP0 (granskningen): WAL = läsare blockeras inte av skrivare (API:t +
-        # 25-min-smartpasset kör parallellt); busy_timeout i stället för
-        # "database is locked" vid krock.
-        self.conn = sqlite3.connect(self.db_path, timeout=10)
-        self.conn.row_factory = sqlite3.Row
-        # Resultatlagret pekar på sin append-only-signal. Kontrollen måste vara
-        # aktiv på VARJE anslutning; SQLite har foreign_keys av som default och
-        # ett rent `foreign_key_check` skyddar inte framtida felskrivningar.
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA busy_timeout=10000")
-        self.conn.execute("PRAGMA synchronous=NORMAL")
-        self.conn.executescript(_SCHEMA)
-        for mig in ("ALTER TABLE oddset_value_log ADD COLUMN book TEXT",
+# Additiva migreringar för befintliga DB:er (körs bara vid ny schemaversion).
+_MIGRATIONS: tuple[str, ...] = ("ALTER TABLE oddset_value_log ADD COLUMN book TEXT",
                     "ALTER TABLE oddset_value_log ADD COLUMN tier TEXT DEFAULT 'sharp'",
                     "ALTER TABLE oddset_value_log ADD COLUMN model_version TEXT",
                     "ALTER TABLE oddset_value_log ADD COLUMN git_hash TEXT",
@@ -1306,7 +1304,54 @@ class Storage:
                     # med Age; utan Age gick det inte att se när en rörelse blev
                     # KÄND (fetched_at + cache_age_s = hämtningstid). Additiv och
                     # nullbar: NULL = inte mätt (äldre rader och andra källor).
-                    "ALTER TABLE oddset_odds ADD COLUMN cache_age_s INTEGER"):
+                    "ALTER TABLE oddset_odds ADD COLUMN cache_age_s INTEGER")
+
+# Schemaversionen (nattpasset 2026-11-30, WP-B). Förut körde VARJE skrivbar
+# Storage() hela DDL:en, 34 misslyckade ALTER TABLE och en oindexerad
+# `UPDATE oddset_odds` på 1,8 GB — även för en GET i API:t. Nu stämplas
+# databasen med `PRAGMA user_version` = fingeravtrycket av schemat och
+# migreringarna; finns stämpeln körs inget av det. Ändras _SCHEMA eller
+# _MIGRATIONS ändras fingeravtrycket och allt körs en gång till (idempotent).
+SCHEMA_VERSION = int(hashlib.sha256(
+    (_SCHEMA + "\n".join(_MIGRATIONS)).encode("utf-8")).hexdigest()[:7], 16) or 1
+
+
+class Storage:
+    ODDSET_ELO_COUNTRIES = frozenset(
+        {"SWE", "NOR", "ENG", "ITA", "ESP", "GER"})
+    ODDSET_NO_LINE_KEY = 2_147_483_647
+
+    def __init__(self, db_path: Path | str = DEFAULT_DB, *, read_only: bool = False):
+        self.db_path = Path(db_path)
+        self._bulk = False
+        self.read_only = read_only
+        if read_only:
+            # Rena läsare (driftvakten, app/vakt.py): `mode=ro`, ingen mkdir,
+            # inget schema och inga migreringar. En skrivning ger
+            # OperationalError i stället för att röra databasen.
+            self.conn = sqlite3.connect(
+                f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA busy_timeout=10000")
+            return
+        _guard_tests_against_prod(self.db_path, read_only)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # WP0 (granskningen): WAL = läsare blockeras inte av skrivare (API:t +
+        # 25-min-smartpasset kör parallellt); busy_timeout i stället för
+        # "database is locked" vid krock.
+        self.conn = sqlite3.connect(self.db_path, timeout=10)
+        self.conn.row_factory = sqlite3.Row
+        # Resultatlagret pekar på sin append-only-signal. Kontrollen måste vara
+        # aktiv på VARJE anslutning; SQLite har foreign_keys av som default och
+        # ett rent `foreign_key_check` skyddar inte framtida felskrivningar.
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA busy_timeout=10000")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        if self.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            return          # schema och migreringar redan körda för denna version
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.executescript(_SCHEMA)
+        for mig in _MIGRATIONS:
             try:   # migreringar för befintliga DB:er
                 self.conn.execute(mig)
             except sqlite3.OperationalError:
@@ -1316,6 +1361,7 @@ class Storage:
         # last_seen_at utan att skapa en falsk rörelsepunkt.
         self.conn.execute(
             "UPDATE oddset_odds SET last_seen_at=fetched_at WHERE last_seen_at IS NULL")
+        self.conn.execute(f"PRAGMA user_version={int(SCHEMA_VERSION)}")
         self._commit()
 
     def close(self) -> None:
@@ -1934,7 +1980,7 @@ class Storage:
             return 0
         prev: dict[tuple, dict] = {}
         for r in self.conn.execute(
-                "SELECT id, line, sign, odds, available FROM oddset_sharp_alt s "
+                "SELECT id, line, sign, odds, available, last_seen_at FROM oddset_sharp_alt s "
                 "WHERE match_id=? AND market=? AND fetched_at=("
                 " SELECT MAX(fetched_at) FROM oddset_sharp_alt WHERE match_id=s.match_id"
                 " AND market=s.market AND line=s.line AND sign=s.sign)",
@@ -1959,15 +2005,21 @@ class Storage:
                         "SET last_seen_at=MAX(last_seen_at, ?), available=1 "
                         "WHERE id=?", (at, old["id"]))
                     continue
-                observed = at
-                if old and old.get("last_seen_at") and observed < old["last_seen_at"]:
-                    observed = old["last_seen_at"]
+                # OBSERVATIONSTIDSREGELN 4 (nattpasset 2026-11-30, B2): ett svar
+                # äldre än vår senaste bekräftelse bär ingen ny information —
+                # hoppa över det. Förut var vakten död (SELECT saknade
+                # last_seen_at) och raden fick vår senaste tid, en lögn om
+                # färskhet.
+                if old and old.get("last_seen_at") and at < old["last_seen_at"]:
+                    continue
                 self.conn.execute(
                     "INSERT INTO oddset_sharp_alt(match_id, market, line, sign, "
                     "odds, fetched_at, last_seen_at) VALUES(?,?,?,?,?,?,?)",
-                    (match_id, market, p["line"], sign, odds, observed, observed))
+                    (match_id, market, p["line"], sign, odds, at, at))
                 n += 1
         for key, old in prev.items():
+            if old.get("last_seen_at") and at < old["last_seen_at"]:
+                continue          # ett äldre svar får inte plocka en nyare linje
             if key not in seen and old["available"]:
                 self.conn.execute(
                     "UPDATE oddset_sharp_alt SET available=0 WHERE id=?",
@@ -2621,13 +2673,20 @@ class Storage:
         self._commit()
         return cur.rowcount
 
-    def live_settlement_keys(self) -> set[tuple]:
-        """Naturliga nycklar för redan settlade ögonblick (aldrig omskrivning)."""
+    def live_settlement_keys(self, since: Optional[str] = None) -> set[tuple]:
+        """Naturliga nycklar för redan settlade ögonblick (aldrig omskrivning).
+
+        `since` (nattpasset 2026-11-30): bara nycklar från fönstret som ska
+        settlas — förut lästes hela den växande tabellen in i minnet varje tick."""
+        sql = ("SELECT provider, event_id, captured_at, capture_version "
+               "FROM oddset_live_moment_settlement")
+        args: tuple = ()
+        if since:
+            sql += " WHERE captured_at >= ?"
+            args = (since,)
         return {(r["provider"], str(r["event_id"]), r["captured_at"],
                  r["capture_version"])
-                for r in self.conn.execute(
-                    "SELECT provider, event_id, captured_at, capture_version "
-                    "FROM oddset_live_moment_settlement")}
+                for r in self.conn.execute(sql, args)}
 
     def live_settlement_rows(self) -> list[dict]:
         rows = [dict(row) for row in self.conn.execute(

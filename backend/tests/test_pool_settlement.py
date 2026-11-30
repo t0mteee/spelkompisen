@@ -342,10 +342,6 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertLess(retry_after, limit)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class JackpotAtCloseTests(unittest.TestCase):
     """jackpot_close: senast VERIFIERADE snapshot ≤ regCloseTime, annars NULL.
 
@@ -395,3 +391,7 @@ class JackpotAtCloseTests(unittest.TestCase):
         self.assertEqual((None, None), self._settled())
         self.assertEqual((None, None), ps.jackpot_at_close(
             self.store, "stryktipset", 100, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -297,7 +297,7 @@ class PoolStrengthStopTests(unittest.TestCase):
         self._capture("2026-08-21T20:12:09Z")
         load, model, version = self._patched()
         prognos = {"stryktipset": {"ph4_oot": 8, "ph4_oot_krav": 40}}
-        with load, model, version, patch("app.main.turnover_prognos",
+        with load, model, version, patch("app.main.turnover_prognos_for",
                                          return_value=prognos):
             rows = gater._strength(self.store)
             catalog = pool_tests.catalog(self.store)
@@ -307,10 +307,6 @@ class PoolStrengthStopTests(unittest.TestCase):
         test = next(t for t in catalog["tests"] if t["id"] == "poolstyrka")
         self.assertEqual("stoppad", test["status"])
         self.assertIn("stoppad", pool_tests.RANK)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ManifestV2Tests(unittest.TestCase):
@@ -340,3 +336,7 @@ class ManifestV2Tests(unittest.TestCase):
         reference = copy.deepcopy(v1)
         reference.pop("frozen_at")
         self.assertEqual(reference, stripped)
+
+
+if __name__ == "__main__":
+    unittest.main()

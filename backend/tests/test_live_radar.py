@@ -1089,10 +1089,6 @@ class LiveRadarTests(unittest.TestCase):
                 store.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LiveRadarIsolationTests(unittest.TestCase):
     """Härdningen 2026-07-25: radarn får aldrig skada den spelbara vägen."""
 
@@ -1119,3 +1115,7 @@ class LiveRadarIsolationTests(unittest.TestCase):
         src = inspect.getsource(live_radar.radar_signal)
         self.assertIn('"proxy_index"', src)   # enhetslöst index
         self.assertIn('"chance_gap"', src)    # xG i mål
+
+
+if __name__ == "__main__":
+    unittest.main()

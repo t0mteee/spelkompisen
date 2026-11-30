@@ -828,10 +828,6 @@ class LiveOddsForRunningMatchTests(unittest.TestCase):
         self.assertNotIn("saknar odds", live["chance_note"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PenaltyShootoutStateTests(unittest.TestCase):
     """Cupmatcher avgjorda på straffar — uppmätt fel 2026-08-08.
 
@@ -1241,3 +1237,7 @@ class PenaltyShootoutStateTests(unittest.TestCase):
         self.assertFalse(state["final"])
         self.assertTrue(state["in_progress"])
         self.assertEqual("1", state["sign"])
+
+
+if __name__ == "__main__":
+    unittest.main()

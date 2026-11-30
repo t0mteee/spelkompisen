@@ -208,7 +208,7 @@ class AnalysisPathTests(FreshnessStore, unittest.TestCase):
 
     def _analyze(self, draw):
         with patch.object(main, "_get_draw", return_value=draw), \
-                patch.object(main, "Storage", side_effect=lambda: Storage(self.db)):
+                patch.object(main, "Storage", side_effect=lambda *a, **k: Storage(self.db)):
             return main._analyze(PRODUCT, DRAW, now=NOW)
 
     def test_analysen_slapper_inaktuella_priser_och_sager_varfor(self):

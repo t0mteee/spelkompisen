@@ -185,10 +185,6 @@ class ApiUtanTabellerTests(unittest.TestCase):
             tmp.cleanup()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TillatenOriginTests(unittest.TestCase):
     """Svar tas bara emot från Spelkompisens egen beslutssida (5175/5181)."""
 
@@ -204,3 +200,7 @@ class TillatenOriginTests(unittest.TestCase):
         self.assertFalse(ink.tillaten_origin(""))
         self.assertFalse(ink.tillaten_origin("http://192.168.50.100"))
         self.assertFalse(ink.tillaten_origin("file://x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

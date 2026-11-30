@@ -132,7 +132,7 @@ class PoolstyrkaAvslutadTests(unittest.TestCase):
         prognos = {"stryktipset": {"ph4_oot": 8, "ph4_oot_krav": 40}}
         with patch("app.pool_strength_shadow.model_signal_version",
                    return_value="m-d3d8e5d0"), \
-                patch("app.main.turnover_prognos", return_value=prognos):
+                patch("app.main.turnover_prognos_for", return_value=prognos):
             rows = gater._strength(self.store)
             catalog = pool_tests.catalog(self.store)
         self.assertTrue(all(row["status"] == "avslutad" for row in rows))

@@ -60,6 +60,20 @@ class SharpAltStorageTests(unittest.TestCase):
         self.assertEqual(0, latest[3250]["available"])
         self.assertEqual(1, latest[3000]["available"])
 
+    def test_aldre_svar_skrivs_inte_och_plockar_inget(self) -> None:
+        """B2: monotonispärren — ett bakåtdaterat CDN-svar hoppas över."""
+        t0 = dt.datetime(2026, 7, 20, 10, 0, tzinfo=dt.timezone.utc)
+        self.store.oddset_save_sharp_alt(
+            "m1", "ou", [{"a": 1.90, "b": 1.92, "line": 3.0},
+                         {"a": 2.30, "b": 1.62, "line": 3.25}], _iso(t0))
+        older = _iso(t0 - dt.timedelta(minutes=5))
+        self.assertEqual(0, self.store.oddset_save_sharp_alt(
+            "m1", "ou", [{"a": 1.80, "b": 2.02, "line": 3.0}], older))
+        latest = self.store.oddset_sharp_alt_latest(["m1"])["m1"]["ou"]
+        self.assertEqual(1.90, latest[3000]["O"])
+        self.assertEqual(_iso(t0), latest[3000]["last_seen_at"])
+        self.assertEqual(1, latest[3250]["available"])
+
     def test_price_change_creates_history_point(self) -> None:
         t0 = dt.datetime(2026, 7, 20, 10, 0, tzinfo=dt.timezone.utc)
         self.store.oddset_save_sharp_alt(

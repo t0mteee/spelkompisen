@@ -476,7 +476,28 @@ def _resultat(store, match: dict) -> Optional[dict]:
                                  "home": home, "away": away}, rows)
             if found:
                 return found[0]
-    return None
+    # Nattpasset 2026-11-30 (B1, spel 257/275): Flashscores cupnamn ("Atl.
+    # Madrid"/"Viking", "Inter Escaldes"/"FC Copenhagen") når varken radarns
+    # regel eller aliaset ovan. Allra sist: BÅDA lagen lika via verifierade
+    # alias (`flashscore_data._same_result_team`, aldrig fuzzy), avspark samma
+    # dag ±1 och exakt EN kandidat.
+    from ..flashscore_data import _same_result_team
+    start = utc(match["start"])
+    if start is None:
+        return None
+    hits = []
+    for row in raa:
+        if row.get("hg") is None or row.get("ag") is None:
+            continue
+        try:
+            distance = abs((dt.date.fromisoformat(str(row["date"])[:10])
+                            - start.date()).days)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if distance <= 1 and _same_result_team(row["home"] or "", match["home"]) \
+                and _same_result_team(row["away"] or "", match["away"]):
+            hits.append(row)
+    return hits[0] if len(hits) == 1 else None
 
 
 def ratta(store, *, now: dt.datetime,

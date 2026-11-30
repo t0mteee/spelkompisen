@@ -58,10 +58,6 @@ class ReferensTests(unittest.TestCase):
         self.assertEqual({}, pool_reference.read_for_draw(self.store, self.draw, AT))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OuReferensTests(ReferensTests):
     def save_ou(self, minutes_before, line=2.5, odds=(1.62, 2.61)):
         self.store.oddset_save_market(
@@ -82,3 +78,7 @@ class OuReferensTests(ReferensTests):
         self.assertEqual({}, pool_reference.read_ou_for_draw(self.store, self.draw, AT))
         self.assertNotIn("line", pool_reference.read_for_draw(
             self.store, self.draw, AT)[1]["smarkets"])
+
+
+if __name__ == "__main__":
+    unittest.main()

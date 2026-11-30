@@ -23,7 +23,7 @@ class PoolTestsCatalogTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _catalog(self):
-        with patch("app.main.turnover_prognos", return_value=PROGNOS):
+        with patch("app.main.turnover_prognos_for", return_value=PROGNOS):
             return pool_tests.catalog(self.store)
 
     def test_tom_databas_ger_alla_experiment_i_katalogordning(self):

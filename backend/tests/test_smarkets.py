@@ -200,10 +200,6 @@ class SmarketsTests(unittest.TestCase):
                 self.client.upcoming_events()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _fake_ou(path, params=None):
     """1X2 + fulltidens Ö/U 1.5/2.5/3.5 och en hörnmarknad (2026-11-06)."""
     if path.startswith("/events/") and path.endswith("/markets/") and path != "/events/":
@@ -265,3 +261,7 @@ class SmarketsOuTests(unittest.TestCase):
         self.assertEqual({"1", "X", "2"}, set(row["odds"]))
         self.assertIsNone(row["ou"])
         self.assertTrue(row["ou_error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -240,9 +240,19 @@ def settle_moments(store, *, now: Optional[dt.datetime] = None) -> dict:
     since = (now - dt.timedelta(days=LOOKBACK_DAYS)).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
     age_gate = now - dt.timedelta(minutes=MIN_AGE_MIN)
-    existing = store.live_settlement_keys()
+    # Nycklarna läses bara för fönstret (+1 dygn marginal för blandade
+    # tidsformat), och allt skrivs i EN transaktion (nattpasset 2026-11-30).
+    keys_since = (now - dt.timedelta(days=LOOKBACK_DAYS + 1)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+    existing = store.live_settlement_keys(since=keys_since)
     report = {"settled": 0, "censored_15min": 0, "censored_ft": 0,
               "open_series": 0, "providers": {}}
+    with store.bulk():
+        _settle_series(store, since, now, age_gate, existing, settled_at, report)
+    return report
+
+
+def _settle_series(store, since, now, age_gate, existing, settled_at, report) -> None:
     for provider, event_id, captures in _series(store, since):
         final = next(
             (row for row in reversed(captures) if _is_final(row)), None)
@@ -287,7 +297,6 @@ def settle_moments(store, *, now: Optional[dt.datetime] = None) -> dict:
                     report["censored_15min"] += 1
                 if censor_b:
                     report["censored_ft"] += 1
-    return report
 
 
 def format_settle(report: dict) -> str:

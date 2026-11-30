@@ -20,7 +20,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config  # noqa: F401 — laddar .env (ODDS_API_KEY) vid import
@@ -37,6 +37,7 @@ from .collector import collector
 from .pool_mc import materialize_system_rows, simulate_pool_portfolio
 from .pinnacle import Pinnacle
 from .storage import Storage
+from .adminauth import require_admin
 from .svenskaspel import SvenskaSpel, draw_to_dict, GAME_GROUPS, PRODUCTS
 
 app = FastAPI(title="Spelkompisen", version="0.1.0")
@@ -275,12 +276,26 @@ def _analyze(product: str, draw_number: int | None = None,
     return analysis
 
 
+
+def _read_store() -> Storage:
+    """Läsande anslutning för GET-endpoints (nattpasset 2026-11-30, WP-B).
+
+    `mode=ro`: en GET kan aldrig skriva, hålla skrivlås eller köra schema/
+    migreringar. Finns databasen inte än (ny klon, tom testdatabas) skapas den
+    först av en vanlig Storage, så att läsningen har ett schema att läsa.
+    """
+    from . import storage as storage_mod
+    path = Path(storage_mod.DEFAULT_DB)
+    if not path.exists():
+        Storage(path).close()
+    return Storage(path, read_only=True)
+
 @app.get("/api/health")
 def health():
     # HTTP-processen kan vara frisk samtidigt som en hel poolprodukt slutat
     # samlas. Returnera därför även den rent lokala änd-till-änd-kontrollen.
     from . import oddset_health, oddset_v22, pool_health
-    store = Storage()
+    store = _read_store()
     try:
         # Driftvaktens fel/varningar (app/vakt.py) blir pool-issues med
         # product "server"; dess info-noteringar ligger under `vakt`.
@@ -755,7 +770,7 @@ def pool_history(product: str = "stryktipset",
     slutstreck, slutomsättning och full utdelning per nivå. `final_only`-
     bakfyllda och framåtriktade omgångar — INGA rörelser härifrån (de finns
     bara i snapshot-kohorten). draw=<nr> ger full detalj inkl. matchfacit."""
-    store = Storage()
+    store = _read_store()
     try:
         if draw is not None:
             head = store.conn.execute(
@@ -879,7 +894,7 @@ def pool_systems():
     Settlement sker i snapshotjobbet; ett GET-anrop får aldrig skriva DB.
     """
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.summary(store)
     finally:
@@ -891,7 +906,7 @@ def pool_tests_catalog():
     """Testkatalogen (Historik → Tester): en rad per experiment, byggd av
     gater-raderna. Rent läsande; beslut fattas i respektive dokument."""
     from . import pool_tests
-    store = Storage()
+    store = _read_store()
     try:
         return pool_tests.catalog(store)
     finally:
@@ -907,7 +922,7 @@ def pool_strength_shadow_report(product: str | None = None,
         raise HTTPException(400, f"okänd poolprodukt: {product}")
     products = (_history_products(product, True)
                 if product is not None and family else None)
-    store = Storage()
+    store = _read_store()
     try:
         return pool_strength_shadow.report(
             store, product=product if products is None else None,
@@ -926,7 +941,7 @@ def pool_system_detail(product: str, draw: int, horizon: str, config: str):
     `snapshots`).
     """
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.system_detail(
             store, product, int(draw), horizon, config)
@@ -944,7 +959,7 @@ def pool_system_live(product: str, draw: int, horizon: str, config: str):
     eftersom de inte behövs för rättningen och stora system annars blir tunga.
     """
     from . import pool_played, pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         coupon = pool_system_ledger.system_live_coupon(
             store, product, int(draw), horizon, config)
@@ -1062,7 +1077,7 @@ def pool_systems_live_overview(family: str):
     from . import pool_system_ledger
     if family not in pool_system_ledger.RESEARCH_FAMILY_CONFIGS:
         raise HTTPException(400, f"okänd researchfamilj: {family}")
-    store = Storage()
+    store = _read_store()
     try:
         report = pool_system_ledger.research_live_overview(
             store, family,
@@ -1101,7 +1116,7 @@ def pool_systems_live_overview(family: str):
 def pool_ph5_overview():
     """Separat, lätt översikt för researchtestet med exakt 5 000 rader."""
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.ph5_overview(store)
     finally:
@@ -1112,7 +1127,7 @@ def pool_ph5_overview():
 def pool_max40_overview():
     """Historisk, lätt översikt för den avslutade 40 000-piloten."""
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.max40_overview(store)
     finally:
@@ -1123,7 +1138,7 @@ def pool_max40_overview():
 def pool_mathmax_overview():
     """Översikt för matematiskt max v2: 3 spik + 1 halv + 9 hel."""
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.mathmax_overview(store)
     finally:
@@ -1135,7 +1150,7 @@ def pool_poolopt_overview():
     """Pooloptimerare v1 forward: tre research-only-armar på 256 rader
     (docs/poolopt-v1-forward-2026-09-02.md). Läser bara ledgern."""
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.poolopt_overview(store)
     finally:
@@ -1146,14 +1161,14 @@ def pool_poolopt_overview():
 def pool_reducedmax_overview():
     """Översikt för det reducerade 20 000-raderstestet."""
     from . import pool_system_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return pool_system_ledger.reducedmax_overview(store)
     finally:
         store.close()
 
 
-@app.post("/api/pool/played")
+@app.post("/api/pool/played", dependencies=[Depends(require_admin)])
 async def pool_played_record(request: Request):
     """Bokför att användaren SJÄLV har lämnat in kupongen. Lägger inga spel."""
     from . import pool_played
@@ -1167,7 +1182,7 @@ async def pool_played_record(request: Request):
         store.close()
 
 
-@app.post("/api/pool/played/import/preview")
+@app.post("/api/pool/played/import/preview", dependencies=[Depends(require_admin)])
 async def pool_played_import_preview(request: Request):
     """Kontrollera en sparad Egna rader-fil utan att bokföra den."""
     from . import pool_played
@@ -1181,7 +1196,7 @@ async def pool_played_import_preview(request: Request):
         store.close()
 
 
-@app.post("/api/pool/played/import")
+@app.post("/api/pool/played/import", dependencies=[Depends(require_admin)])
 async def pool_played_import(request: Request):
     """Bokför en bekräftad radfil i efterhand. Lägger och betalar inget spel."""
     from . import pool_played
@@ -1195,7 +1210,7 @@ async def pool_played_import(request: Request):
         store.close()
 
 
-@app.delete("/api/pool/played/{coupon_id}")
+@app.delete("/api/pool/played/{coupon_id}", dependencies=[Depends(require_admin)])
 def pool_played_forget(coupon_id: int):
     from . import pool_played
     store = Storage()
@@ -1213,7 +1228,7 @@ def pool_played_forget(coupon_id: int):
 def pool_played_detail(coupon_id: int):
     """En sparad kupongs exakta rader mot settlementlagrets officiella facit."""
     from . import pool_played
-    store = Storage()
+    store = _read_store()
     try:
         detail = pool_played.coupon_detail(store, coupon_id)
         if detail is None:
@@ -1277,7 +1292,7 @@ def pool_played_list(live: bool = True, chance: bool = True):
     aldrig skriva DB.
     """
     from . import pool_played
-    store = Storage()
+    store = _read_store()
     try:
         coupons = pool_played.all_coupons(store)
         out = [dict(coupon) for coupon in coupons]
@@ -1630,8 +1645,19 @@ def turnover_prognos():
     produkt, räknat enbart på data som fanns FÖRE respektive omgång, med sann
     median; (b) PH4-gatens OOT-räknare (avgjorda omgångar efter 2026-07-24,
     krav ≥ 40 innan nya κ-varianter föreslås)."""
-    store = Storage()
+    store = _read_store()
     try:
+        return turnover_prognos_for(store)
+    finally:
+        store.close()
+
+
+def turnover_prognos_for(store: Storage) -> dict:
+    """Samma svar som `/api/pool/turnover-prognos`, mot en given databas.
+
+    `gater._ph4_oot(store)` anropar den här med SIN store — förut öppnade den
+    alltid DEFAULT_DB, så test_gater läste produktionsdatabasen (WP-B)."""
+    if True:
         out = {}
         for product in PRIZE_PLANS:
             settled = _settled_turnover_all(store, product)
@@ -1692,8 +1718,6 @@ def turnover_prognos():
                 "jackpot_rader": jackpot_rows,
             }
         return out
-    finally:
-        store.close()
 
 
 @app.get("/api/oddset/matches")
@@ -1704,7 +1728,7 @@ def oddset_matches(light: bool = False, compact: bool = False,
     och rörelseserier. Läser bara DB — insamlingen sker via /api/oddset/refresh
     eller launchd-jobbet."""
     from . import oddset as oddset_mod
-    store = Storage()
+    store = _read_store()
     try:
         return oddset_mod.matches_payload(
             store, light=light, compact_movement=compact,
@@ -1717,7 +1741,7 @@ def oddset_matches(light: bool = False, compact: bool = False,
 @app.get("/api/oddset/movement")
 def oddset_movement(match_id: str):
     """Råa rörelsepunkter för en öppnad matchdetalj, aldrig hela listan."""
-    store = Storage()
+    store = _read_store()
     try:
         return {"match_id": match_id,
                 "movement": store.oddset_movement([match_id]).get(match_id, {})}
@@ -1729,7 +1753,7 @@ def oddset_movement(match_id: str):
 def dashboard_oddset():
     """Kompakt Oddset-underlag för Idag; fulla prisserier hör till Oddset-vyn."""
     from . import oddset as oddset_mod
-    store = Storage()
+    store = _read_store()
     try:
         return oddset_mod.dashboard_payload(store)
     finally:
@@ -1741,7 +1765,7 @@ def oddset_clv():
     """Signal-facit för Oddset: loggade sharp-edges vs devigad Pinnacle-stängning."""
     import json as _json
     from . import oddset_value
-    store = Storage()
+    store = _read_store()
     try:
         oddset_value.resolve_closings(store)
         # utfalls-facitet settlas opportunistiskt här precis som stängningarna
@@ -1774,7 +1798,7 @@ def oddset_powerrank(league: str = "allsvenskan", season: str | None = None):
     eller påverka edge, urval eller notiser.
     """
     from . import oddset_data, oddset_model
-    store = Storage()
+    store = _read_store()
     try:
         if league == "all":
             # Hela uppsättningen i ETT anrop — uppmätt 0,5 s för fem ligor,
@@ -1846,7 +1870,7 @@ def oddset_powerrank(league: str = "allsvenskan", season: str | None = None):
 def oddset_predictions():
     """WP5-ledger: alla fasta horisontprediktioner och v3-status per grupp."""
     from . import oddset_ledger
-    store = Storage()
+    store = _read_store()
     try:
         oddset_ledger.resolve_closings(store)
         return oddset_ledger.prediction_report(store)
@@ -1858,7 +1882,7 @@ def oddset_predictions():
 def oddset_predictions_summary():
     """Kompakt, read-only ledgerstatus för Idag-vyn."""
     from . import oddset_ledger
-    store = Storage()
+    store = _read_store()
     try:
         return oddset_ledger.dashboard_summary(store)
     finally:
@@ -1869,7 +1893,7 @@ def oddset_predictions_summary():
 def oddset_v2_shadow():
     """Forskningsstatus för isolerad V2.2; inga tips eller notifieringar."""
     from . import oddset_v22
-    store = Storage()
+    store = _read_store()
     try:
         return oddset_v22.audit(store)
     finally:
@@ -1880,7 +1904,7 @@ def oddset_v2_shadow():
 def oddset_live_radar():
     """Observerad chansradar för pågående matcher; shadow, aldrig speltips."""
     from . import live_radar
-    store = Storage()
+    store = _read_store()
     try:
         return live_radar.payload(store)
     finally:
@@ -1894,7 +1918,7 @@ def oddset_radar_facit():
     slutresultat. Läser bara DB — settlement sker i live-tick-varvet, aldrig i
     ett GET-anrop."""
     from . import live_settlement
-    store = Storage()
+    store = _read_store()
     try:
         return live_settlement.facit(store)
     finally:
@@ -1905,7 +1929,7 @@ def oddset_radar_facit():
 def oddset_match_flags(match_id: str):
     """Rek-historiken för EN match: alla loggade värdeflaggor med utfall.
     Läser bara value_log — inga nya flaggor skapas av ett GET-anrop."""
-    store = Storage()
+    store = _read_store()
     try:
         rows = [dict(r) for r in store.conn.execute(
             "SELECT market, sign, line, book, tier, first_at, first_odds, "
@@ -1930,7 +1954,7 @@ def oddset_notices():
     """Notis-historik: alla triggade värde-/steam-larm (skickade OCH torrkörda
     utan NTFY_TOPIC) ur meta-tabellens dedup-nycklar."""
     import json as _json
-    store = Storage()
+    store = _read_store()
     try:
         rows = store.meta_like("oddset_ntfy_")
     finally:
@@ -1947,7 +1971,7 @@ def oddset_notices():
     return {"notices": out[:50]}
 
 
-@app.post("/api/oddset/refresh")
+@app.post("/api/oddset/refresh", dependencies=[Depends(require_admin)])
 def oddset_refresh():
     """Hämta färska odds från Pinnacle + Kambi för alla Oddset-ligor (tar ~10-30 s)."""
     from . import oddset as oddset_mod
@@ -1958,7 +1982,7 @@ def oddset_refresh():
         store.close()
 
 
-@app.post("/api/snapshot")
+@app.post("/api/snapshot", dependencies=[Depends(require_admin)])
 def snapshot(product: str = "stryktipset", draw: int | None = None):
     d = _get_draw(product, draw)
     store = Storage()
@@ -1975,7 +1999,7 @@ def movement(product: str = "stryktipset", draw: int | None = None):
     """Hela oddsserien (SvS + Pinnacle) per utfall för rörelse-tooltipen.
     Slår inte mot SvS-API:t när draw anges — läser bara våra snapshots."""
     dn = draw or _get_draw(product, None).draw_number
-    store = Storage()
+    store = _read_store()
     try:
         ser = store.odds_series(product, dn)
     finally:
@@ -1996,7 +2020,7 @@ def steam(product: str = "stryktipset", draw: int | None = None):
     visas inte som 'nu'. Spelstoppet läses ur lokala `draws`, inget nätanrop."""
     from . import pool_sharp_freshness as freshness
     dn = draw or _get_draw(product, None).draw_number
-    store = Storage()
+    store = _read_store()
     try:
         close = store.conn.execute(
             "SELECT reg_close_time FROM draws WHERE product=? AND draw_number=?",
@@ -2015,7 +2039,7 @@ def clv_facit(product: str | None = None):
     """Signal-facit: flaggade värdetecken vs devigad Pinnacle-stängning (CLV)
     + träffprocent mot facit. Positiv snitt-CLV = signalerna är äkta."""
     from . import clv as clv_mod
-    store = Storage()
+    store = _read_store()
     try:
         clv_mod.resolve(store)        # sätt stängningar som hunnit passera (lokalt, billigt)
         slugs = GAME_GROUPS.get(product, [product]) if product else [None]
@@ -2046,7 +2070,7 @@ def history(draw: int, event: int, sign: str | None = None,
             product: str = "stryktipset"):
     """Oddshistorik för grafen. Pinnacle (sharp) i första hand — snabbare/sharpare
     rörelse — annars Svenska Spels egna snapshots."""
-    store = Storage()
+    store = _read_store()
     try:
         sharp = store.sharp_history(product, draw, event)
         if sharp:
@@ -2074,7 +2098,7 @@ def _launchd_loaded() -> bool:
 
 @app.get("/api/collection/status")
 def collection_status():
-    store = Storage()
+    store = _read_store()
     try:
         last, count = store.last_snapshot(), store.snapshot_count()
     finally:
@@ -2083,7 +2107,7 @@ def collection_status():
             "last_snapshot": last, "snapshot_count": count}
 
 
-@app.post("/api/collection/start")
+@app.post("/api/collection/start", dependencies=[Depends(require_admin)])
 def collection_start():
     """Installerar plisten från backend/scripts/ vid behov och laddar den.
     Returnerar status + ev. felmeddelande (tidigare no-op:ades tyst utan plist)."""
@@ -2109,7 +2133,7 @@ def collection_start():
     return st
 
 
-@app.post("/api/collection/stop")
+@app.post("/api/collection/stop", dependencies=[Depends(require_admin)])
 def collection_stop():
     if LAUNCHD_PLIST.exists():
         subprocess.run(["launchctl", "unload", str(LAUNCHD_PLIST)],
@@ -2122,7 +2146,7 @@ def collector_status():
     return collector.status()
 
 
-@app.post("/api/collector/start")
+@app.post("/api/collector/start", dependencies=[Depends(require_admin)])
 def collector_start(interval: int = 1800, product: str = "stryktipset"):
     """Avstängd sedan 2026-09-24. Trådinsamlaren skrev sharp-priser utan
     närvarorad, satte dubbeltrafikspärren och kunde köra parallellt med
@@ -2133,7 +2157,7 @@ def collector_start(interval: int = 1800, product: str = "stryktipset"):
                              "(tools/tjanster.sh). Trådinsamlaren startas inte.")
 
 
-@app.post("/api/collector/stop")
+@app.post("/api/collector/stop", dependencies=[Depends(require_admin)])
 def collector_stop():
     return collector.stop()
 
@@ -2285,7 +2309,7 @@ def external_odds(product: str = "stryktipset", draw: int | None = None):
     Hämtar ALDRIG Pinnacle eller Svenska Spel och skriver ingenting (se
     `_external_odds_view`). Pinnacle hämtas bara av insamlingsvarven."""
     now = dt.datetime.now(dt.timezone.utc)
-    store = Storage()
+    store = _read_store()
     try:
         number = draw or _local_open_draw(store, product, now)
         if number is None:
@@ -2301,7 +2325,7 @@ def external_odds(product: str = "stryktipset", draw: int | None = None):
 @app.get("/api/big9/rounds")
 def big9_rounds():
     from . import big9_view
-    store = Storage()
+    store = _read_store()
     try:
         return big9_view.rounds(store.conn, now=dt.datetime.now(dt.timezone.utc))
     finally:
@@ -2311,7 +2335,7 @@ def big9_rounds():
 @app.get("/api/big9/round")
 def big9_round(product: str = "sp96", serial: int = Query(..., ge=1)):
     from . import big9_view
-    store = Storage()
+    store = _read_store()
     try:
         found = big9_view.round_view(store.conn, product, serial,
                                      now=dt.datetime.now(dt.timezone.utc))
@@ -2326,7 +2350,7 @@ def big9_round(product: str = "sp96", serial: int = Query(..., ge=1)):
 def big9_system(product: str = "sp96", serial: int = Query(..., ge=1),
                 budget: int = 256, strategy: str = "medel"):
     from . import big9_view
-    store = Storage()
+    store = _read_store()
     try:
         return big9_view.build_system(store.conn, product, serial, budget=budget,
                                       strategy=strategy,
@@ -2361,7 +2385,7 @@ def _spelai_skrivbar(store: Storage) -> None:
 @app.get("/api/spelai/pool")
 def spelai_pool(product: str | None = None, limit: int = Query(30, ge=1, le=200)):
     from .spelai import api as spelai_api, tillstand as spelai_tid
-    store = Storage()
+    store = _read_store()
     try:
         return spelai_api.pool(store.conn, now=spelai_tid.now_utc(),
                                product=product, limit=limit)
@@ -2374,7 +2398,7 @@ def spelai_pool_forslag(proposal_id: int, rader: bool = False):
     """Ett fryst förslag: andelar per tecken och match, matchnamn, jämförelser.
     `rader=true` lämnar ut raderna för export (Egna rader)."""
     from .spelai import api as spelai_api
-    store = Storage()
+    store = _read_store()
     try:
         found = spelai_api.forslag(store.conn, proposal_id, med_rader=rader)
     finally:
@@ -2398,14 +2422,14 @@ def spelai_notiser():
 @app.get("/api/spelai/inbox")
 def spelai_inbox():
     from .spelai import api as spelai_api, tillstand as spelai_tid
-    store = Storage()
+    store = _read_store()
     try:
         return spelai_api.inbox(store.conn, now=spelai_tid.now_utc())
     finally:
         store.close()
 
 
-@app.post("/api/spelai/inbox/{inbox_id}/svar")
+@app.post("/api/spelai/inbox/{inbox_id}/svar", dependencies=[Depends(require_admin)])
 async def spelai_inbox_svar(inbox_id: int, request: Request):
     """Samans svar på ett beslut eller förslag. Klient och webbläsare sparas;
     ett svar utan webbläsar-User-Agent märks misstänkt och räknas inte."""
@@ -2429,7 +2453,7 @@ async def spelai_inbox_svar(inbox_id: int, request: Request):
         store.close()
 
 
-@app.post("/api/spelai/spelat")
+@app.post("/api/spelai/spelat", dependencies=[Depends(require_admin)])
 async def spelai_spelat(request: Request):
     """"Jag spelade detta" — bokför bara. Lägger och betalar inget spel."""
     from .spelai import api as spelai_api, tillstand as spelai_tid
@@ -2469,7 +2493,7 @@ def spelai_live():
     Bara läsning; agentens app (5176) visar den under Live."""
     from .spelai import livekassa as spelai_live_mod, schema as spelai_schema
     from .spelai import tillstand as spelai_tid
-    store = Storage()
+    store = _read_store()
     try:
         if not spelai_schema.tables_exist(store.conn):
             raise HTTPException(status_code=404, detail="spelai-tabellerna saknas")
@@ -2481,7 +2505,7 @@ def spelai_live():
 @app.get("/api/spelai/korningar")
 def spelai_korningar(limit: int = Query(100, ge=1, le=500)):
     from .spelai import api as spelai_api, tillstand as spelai_tid
-    store = Storage()
+    store = _read_store()
     try:
         return spelai_api.korningar(store.conn, now=spelai_tid.now_utc(), limit=limit)
     finally:

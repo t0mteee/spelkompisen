@@ -472,10 +472,6 @@ class RadarSettlementMigrationTests(unittest.TestCase):
                 conn.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CohortBoundaryTests(unittest.TestCase):
     """Kohortregeln mot det verkliga glappet 2026-08-02/03.
 
@@ -613,3 +609,7 @@ class CohortBoundaryTests(unittest.TestCase):
             cohort = live_radar.cohort_for(
                 at, produced_by=live_radar.declared_version_at(at) + "-fel")
             self.assertEqual(live_radar.RADAR_TRANSITIONAL, cohort, at)
+
+
+if __name__ == "__main__":
+    unittest.main()

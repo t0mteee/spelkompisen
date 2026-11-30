@@ -87,7 +87,7 @@ class GaterTests(unittest.TestCase):
                 "stryktipset": {"enough_forward_draws": False, "ci_entirely_better": False}}},
         }), encoding="utf-8")
         with patch.object(gater, "PH4_STATUS_PATH", artefakt), \
-                patch("app.main.turnover_prognos", return_value=PROGNOS):
+                patch("app.main.turnover_prognos_for", return_value=PROGNOS):
             rows = {r["namn"]: r for r in gater._ph4_oot(self.store)}
         t = rows["out-of-time topptipset"]
         self.assertEqual(("granskad: ej stöd", 102, 40), (t["status"], t["n"], t["krav"]))
@@ -97,7 +97,7 @@ class GaterTests(unittest.TestCase):
 
     def test_ph4_utan_artefakt_ar_underlag_klart_inte_granskad(self):
         with patch.object(gater, "PH4_STATUS_PATH", Path(self.tmp.name) / "saknas.json"), \
-                patch("app.main.turnover_prognos", return_value=PROGNOS):
+                patch("app.main.turnover_prognos_for", return_value=PROGNOS):
             rows = {r["namn"]: r for r in gater._ph4_oot(self.store)}
         self.assertEqual("underlag klart", rows["out-of-time topptipset"]["status"])
         self.assertEqual("", rows["out-of-time topptipset"]["anm"])

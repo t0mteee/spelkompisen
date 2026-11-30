@@ -205,6 +205,50 @@ def _recent_signals(signals: list[dict], now: dt.datetime) -> list[dict]:
 # Bara livekassan begär steget; radarns signaljournal är oförändrad.
 ENSIDIG_AVSPARK_S = 15 * 60
 
+# Flashscores resultatnamn ↔ Oddsets namn i europacuperna (nattpasset
+# 2026-11-30, WP-B, B1). Rotorsaken till orättade spel #257 och #275: varken
+# `_same` eller det ensidiga steget kände till verifierade alias, så resultatet
+# sparades aldrig i `oddset_results` och spelen fick rättas manuellt.
+# Bara belagda par (norm_team-former), och BARA i livekassans ensidiga steg —
+# modelldatans `_find` och radarns signaljournal är oförändrade.
+RESULT_TEAM_ALIASES = {
+    # Spel 257: Atlético Madrid–Viking Stavanger (CL 2026-11-25).
+    "atl madrid": "atletico madrid",
+    "viking stavanger": "viking",
+    # Spel 275: Inter Club d'Escaldes–FC Köpenhamn (ECL 2026-11-26).
+    "inter club descaldes": "inter escaldes",
+    "kopenhamn": "copenhagen",
+}
+
+
+def _alias_forms(name: str) -> set[str]:
+    """Namnets kanonform plus formerna via verifierade alias (högst tre steg).
+
+    Tabellerna som prövas: RESULT_TEAM_ALIASES ovan, live-radarns
+    LIVE_TEAM_ALIASES och livekassans RESULTAT_ALIAS — alla bekräftade par."""
+    from .live_radar import LIVE_TEAM_ALIASES
+    from .spelai.livekassa import RESULTAT_ALIAS
+    x = norm_team(_strip_country(name))
+    forms = {x} if x else set()
+    for _ in range(3):
+        grown = set(forms)
+        for form in forms:
+            for table in (RESULT_TEAM_ALIASES, LIVE_TEAM_ALIASES, RESULTAT_ALIAS):
+                if form in table:
+                    grown.add(table[form])
+        if grown == forms:
+            break
+        forms = grown
+    return forms
+
+
+def _same_result_team(a: str, b: str) -> bool:
+    """`_same` eller ett verifierat alias på någon av sidorna."""
+    if _same(a, b):
+        return True
+    fa, fb = _alias_forms(a), _alias_forms(b)
+    return bool(fa and fb and fa & fb)
+
 
 def _one_side_finished(candidates: list[dict], signal: dict) -> Optional[dict]:
     reference = _signal_start(signal)
@@ -221,8 +265,9 @@ def _one_side_finished(candidates: list[dict], signal: dict) -> Optional[dict]:
         start = dt.datetime.fromtimestamp(candidate["start_ts"], dt.timezone.utc)
         if abs((start - reference).total_seconds()) > ENSIDIG_AVSPARK_S:
             continue
-        if (_same(candidate.get("home") or "", signal.get("home") or "")
-                or _same(candidate.get("away") or "", signal.get("away") or "")):
+        if (_same_result_team(candidate.get("home") or "", signal.get("home") or "")
+                or _same_result_team(candidate.get("away") or "",
+                                     signal.get("away") or "")):
             hits.append(candidate)
     return hits[0] if len(hits) == 1 else None
 

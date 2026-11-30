@@ -457,10 +457,6 @@ class SeedHintTests(unittest.TestCase):
         self.assertIsNone(self.store.seed_hint("topptipset"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TidsjamforelseTests(unittest.TestCase):
     """Sharp-seriens senaste observation väljs som tid, inte som text."""
 
@@ -491,3 +487,7 @@ class TidsjamforelseTests(unittest.TestCase):
             "topptipset", 1, {1: {"odds": moved}}, "2026-09-24T16:35:00.100000+00:00"))
         self.assertEqual(3, self.store.save_sharp_snapshot(
             "topptipset", 1, {1: {"odds": moved}}, "2026-09-24T16:36:00Z"))
+
+
+if __name__ == "__main__":
+    unittest.main()

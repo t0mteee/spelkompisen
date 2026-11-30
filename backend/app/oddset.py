@@ -510,7 +510,11 @@ def _alt_pairs(prices: list[dict], key_a: str, key_b: str) -> list[dict]:
     for p in prices:
         if p.get("points") is None:
             continue
-        groups.setdefault(abs(p["points"]), {})[p.get("designation")] = p
+        # Handikapp grupperas på HEMMALAGETS signerade lina (B3, 2026-11-30):
+        # abs() blandade "hemma −0,5" med "hemma +0,5". Totaler har samma
+        # (positiva) lina på båda sidor och påverkas inte.
+        key = -p["points"] if p.get("designation") == "away" else p["points"]
+        groups.setdefault(key, {})[p.get("designation")] = p
     out = []
     for _, g in groups.items():
         if key_a not in g or key_b not in g:
@@ -1063,7 +1067,10 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     link_cands.append(m)
                 elif not ex.get("pinnacle_id"):
                     ex["pinnacle_id"] = r["id"]
-                if (r.get("start") or "9") <= at:
+                # Avsparksvakten mot ANROPETS observationstid, aldrig varvets
+                # start (B5, 2026-11-30): en match som startar mitt i ett varv
+                # skrev annars live-odds i prematchserien.
+                if (r.get("start") or "9") <= (r.get("_observed_at") or _now_iso()):
                     continue   # startad match = live-odds — förorena inte serierna
                 pin_seen.add(str(r["id"]))
                 if r["odds_source"]:
@@ -1096,7 +1103,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
             if pin_ok:
                 for c in cands:
                     pid = c.get("pinnacle_id")
-                    if not pid or str(pid) in pin_seen or (c.get("start") or "9") <= at:
+                    if not pid or str(pid) in pin_seen or (c.get("start") or "9") <= _now_iso():
                         continue
                     store.oddset_mark_market_unavailable(c["id"], "pinnacle", "1x2")
                     store.oddset_mark_market_unavailable(c["id"], "derived", "1x2")
@@ -1124,8 +1131,10 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
             except Exception as e:  # noqa: BLE001
                 kambi_ok, kambi_error = False, str(e)
                 report["errors"].append(f"kambi {lg['key']}: {e}")
+            # Transporthälsan stämplas med anropets riktiga tid (regel 5).
+            kambi_checked = _now_iso()
             store.oddset_record_source_health(
-                "svenskaspel", lg["key"], "1x2", at, kambi_ok,
+                "svenskaspel", lg["key"], "1x2", kambi_checked, kambi_ok,
                 len(kambi_rows), kambi_error)
             kambi_seen: set[str] = set()
             deep_errors: list[str] = []
@@ -1164,8 +1173,8 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     link_cands.append(m)
                 elif not ex.get("kambi_id"):
                     ex["kambi_id"] = e["id"]
-                if (e.get("start") or "9") <= at:
-                    continue   # live — spara inte
+                if (e.get("start") or "9") <= (e.get("_at") or kambi_checked):
+                    continue   # live vid observationen — spara inte (B5)
                 kambi_seen.add(str(e["id"]))
                 if e.get("suspended"):
                     # Observerad stängning (suspended/icke-OPEN): inget bekräftat
@@ -1203,7 +1212,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                 market_until = deep_until if deep else fast_until
                 for c in cands:
                     kid = c.get("kambi_id")
-                    if not kid or str(kid) in kambi_seen or (c.get("start") or "9") <= at:
+                    if not kid or str(kid) in kambi_seen or (c.get("start") or "9") <= kambi_checked:
                         continue
                     store.oddset_mark_market_unavailable(
                         c["id"], "svenskaspel", "1x2")
@@ -1240,8 +1249,9 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     b_rows = []
                     book_ok, book_error = False, str(exc)
                     report["errors"].append(f"{book['key']} {lg['key']}: {exc}")
+                book_checked = _now_iso()
                 store.oddset_record_source_health(
-                    book["key"], lg["key"], "1x2", at, book_ok,
+                    book["key"], lg["key"], "1x2", book_checked, book_ok,
                     len(b_rows), book_error)
                 book_seen: set[str] = set()
                 book_claims: dict[str, str] = {}
@@ -1249,7 +1259,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     book_at = e.get("_at") or book_at
                     ex = next((c for c in cands if c.get("kambi_id") == e["id"]), None)
                     ex = ex or resolver(cands, e["home"], e["away"], e["start"])
-                    if not ex or (e.get("start") or "9") <= at:
+                    if not ex or (e.get("start") or "9") <= (e.get("_at") or book_checked):
                         continue   # skapa inga matcher från sidoböcker; hoppa live
                     claim = str(e.get("id"))
                     if (ex["id"] in book_claims
@@ -1274,7 +1284,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     n_books += 1
                 if book_ok:
                     for c in cands:
-                        if c["id"] in book_seen or (c.get("start") or "9") <= at:
+                        if c["id"] in book_seen or (c.get("start") or "9") <= book_checked:
                             continue
                         store.oddset_mark_market_unavailable(
                             c["id"], book["key"], "1x2")
@@ -1291,7 +1301,6 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
             n_anchor = 0
             if smarkets_events is not None and lg["key"] in smarkets.LEAGUE_SLUGS:
                 anchor_ok, anchor_error = True, None
-                anchor_at = _now_iso()   # pristid = anropets tid
                 try:
                     a_rows = smarkets_client.league_events(
                         lg["key"], strict=True, events=smarkets_events)
@@ -1299,14 +1308,17 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     a_rows = []
                     anchor_ok, anchor_error = False, str(exc)
                     report["errors"].append(f"smarkets {lg['key']}: {exc}")
+                # Pristid = tiden EFTER anropets svar (regel 3, B5 2026-11-30),
+                # inte före; transporthälsan stämplas med samma riktiga tid.
+                anchor_at = _now_iso()
                 store.oddset_record_source_health(
-                    "smarkets", lg["key"], "1x2", at, anchor_ok,
+                    "smarkets", lg["key"], "1x2", anchor_at, anchor_ok,
                     len(a_rows), anchor_error)
                 anchor_seen: set[str] = set()
                 anchor_claims: dict[str, str] = {}
                 for e in a_rows:
                     ex = resolver(cands, e["home"], e["away"], e["start"])
-                    if not ex or (e.get("start") or "9") <= at:
+                    if not ex or (e.get("start") or "9") <= anchor_at:
                         continue   # börsen får aldrig skapa matchidentiteter
                     claim = str(e.get("id"))
                     if (ex["id"] in anchor_claims
@@ -1333,7 +1345,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     n_anchor += 1
                 if anchor_ok:
                     for c in cands:
-                        if c["id"] in anchor_seen or (c.get("start") or "9") <= at:
+                        if c["id"] in anchor_seen or (c.get("start") or "9") <= anchor_at:
                             continue
                         store.oddset_mark_market_unavailable(
                             c["id"], "smarkets", "1x2")

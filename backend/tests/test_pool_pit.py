@@ -652,10 +652,6 @@ class SystemLedgerTests(unittest.TestCase):
         self.assertEqual(close, recent[0]["close"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ChampionReportTests(unittest.TestCase):
     """Champion mot utmanare: parad jämförelse och FDR över hela familjen."""
 
@@ -1389,3 +1385,7 @@ class StadningTests(unittest.TestCase):
         entry = pool_system_ledger.champion_report(self.store)["rows"][0]
         flags = {c["config_key"]: c["hidden"] for c in entry["challengers"]}
         self.assertEqual({"dr1-b256-saker": True, "dr1-b512-medel": False}, flags)
+
+
+if __name__ == "__main__":
+    unittest.main()

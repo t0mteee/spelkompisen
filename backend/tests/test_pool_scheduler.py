@@ -62,10 +62,6 @@ class PoolSchedulerTests(unittest.TestCase):
         store.close.assert_called_once_with()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PinnacleDoubleTrafficTests(unittest.TestCase):
     """Två launchd-jobb får inte dubbelhämta Pinnacles bulk-endpoints."""
 
@@ -138,3 +134,7 @@ class LiveDenseTests(unittest.TestCase):
         self.assertLess(cli.LIVE_DENSE_BUDGET_S, 300)
         self.assertLessEqual(cli.LIVE_DENSE_INTERVAL_S,
                              cli.LIVE_DENSE_BUDGET_S)
+
+
+if __name__ == "__main__":
+    unittest.main()

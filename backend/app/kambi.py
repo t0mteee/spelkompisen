@@ -108,13 +108,22 @@ def _side(label: Optional[str], home: str, away: str) -> Optional[str]:
         return None
     lbl = label.strip().casefold()
     h, a = home.strip().casefold(), away.strip().casefold()
-    if lbl == h:
+    # Exakt på BÅDA sidor före prefix (nattpasset 2026-11-30, B4): förut
+    # prövades hemmalagets prefix före bortalagets exakta namn, så "Inter Turku"
+    # borta mot "Inter" hemma klassades som hemma och handikappet vändes.
+    if lbl == h and lbl != a:
         return "H"
-    if lbl == a:
+    if lbl == a and lbl != h:
         return "A"
-    if h.startswith(lbl) or lbl.startswith(h):
+    if lbl == h == a:
+        return None
+    home_prefix = h.startswith(lbl) or lbl.startswith(h)
+    away_prefix = a.startswith(lbl) or lbl.startswith(a)
+    if home_prefix and away_prefix:
+        return None                    # tvetydigt — gissa aldrig sidan
+    if home_prefix:
         return "H"
-    if a.startswith(lbl) or lbl.startswith(a):
+    if away_prefix:
         return "A"
     return None
 
@@ -147,7 +156,13 @@ def event_markets(event_id: str, home: str, away: str, timeout: float = 25.0,
     cor: dict[float, dict] = {}                 # {linje: {'O': odds, 'U': odds}}
     for bo in bos:
         label = ((bo.get("criterion") or {}).get("label") or "").strip()
-        outs = bo.get("outcomes") or []
+        # Ett suspenderat erbjudande eller ett icke-OPEN utfall är en observerad
+        # stängning, aldrig ett pris att spara (nattpasset 2026-11-30, B4;
+        # samma regel som 1X2 i league_events sedan 2026-10-13).
+        if bo.get("suspended"):
+            continue
+        outs = [o for o in (bo.get("outcomes") or [])
+                if o.get("status") in (None, "OPEN")]
         if label == "Antal hörnor":             # totala hörnor, alla linjer
             for o in outs:
                 ln, od = o.get("line"), _milli(o.get("odds"))
@@ -164,7 +179,10 @@ def event_markets(event_id: str, home: str, away: str, timeout: float = 25.0,
                     continue
                 side = _side(o.get("label"), home, away)
                 if side:
-                    by_line.setdefault(abs(o["line"]), {})[side] = o
+                    # Gruppera på HEMMALAGETS signerade lina (B3): abs(line)
+                    # blandade "Hemma −0,5" med "Hemma +0,5" i jämna matcher.
+                    home_line = o["line"] if side == "H" else -o["line"]
+                    by_line.setdefault(home_line, {})[side] = o
             for _, g in by_line.items():
                 h, a = g.get("H"), g.get("A")
                 if h and a:

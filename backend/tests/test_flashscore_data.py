@@ -196,6 +196,42 @@ class RefreshLiveResultTests(unittest.TestCase):
         other_league = dict(row, league="league_one")
         self.assertEqual(0, self._run_ensidig([signal], [other_league])["matched"])
 
+    def test_europacupens_alias_rattar_spel_257_och_275(self):
+        """B1: Flashscore 'Atl. Madrid'/'Viking' och 'Inter Escaldes'/'FC Copenhagen'."""
+        cases = (("champions_league", "Atlético Madrid", "Viking Stavanger",
+                  "Atl. Madrid", "Viking", 2, 0),
+                 ("conference_league", "Inter Club d'Escaldes", "FC Köpenhamn",
+                  "Inter Escaldes", "FC Copenhagen", 2, 0))
+        for league, home, away, fs_home, fs_away, hg, ag in cases:
+            with self.subTest(league=league):
+                signal = self._signal(provider=None, provider_event_id=None,
+                                      league=league, home=home, away=away)
+                row = self._finished(flashscore_id=f"x-{league}", league=league,
+                                     home=fs_home, away=fs_away,
+                                     home_score=hg, away_score=ag)
+                self.assertEqual(0, self._run_ensidig([signal], [row],
+                                                      ensidig=False)["matched"])
+                report = self._run_ensidig([signal], [row])
+                self.assertEqual(1, report["saved"])
+                saved = self.store.oddset_results(league)[0]
+                self.assertEqual((fs_home, fs_away, hg, ag),
+                                 (saved["home_raw"], saved["away_raw"],
+                                  saved["hg"], saved["ag"]))
+
+    def test_alias_kraver_fortfarande_en_kandidat(self):
+        signal = self._signal(provider=None, provider_event_id=None,
+                              league="champions_league", home="Atlético Madrid",
+                              away="Viking Stavanger")
+        row = self._finished(flashscore_id="a", league="champions_league",
+                             home="Atl. Madrid", away="Viking")
+        twin = dict(row, flashscore_id="b", home="Atl. Madrid B", away="Viking")
+        self.assertEqual(0, self._run_ensidig([signal], [row, twin])["matched"])
+
+    def test_alias_ar_inte_fuzzy(self):
+        self.assertTrue(flashscore_data._same_result_team("Atl. Madrid", "Atlético Madrid"))
+        self.assertFalse(flashscore_data._same_result_team("Atl. Madrid", "Real Madrid"))
+        self.assertFalse(flashscore_data._same_result_team("Inter Escaldes", "Inter"))
+
     def _run_alla_dagar(self, signals, rows_per_offset, ensidig=True):
         def day(_self, offset, status):
             return (rows_per_offset.get(offset, []), NOW)
@@ -493,10 +529,6 @@ class RefreshAbsenceTests(unittest.TestCase):
         self.assertIn("Berisha", raw)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SourcePriorityTests(unittest.TestCase):
     """Flashscore primär, Sofascore alternativ 3 — ordningen måste hålla
     även när den sämre källan skriver sist i samma varv."""
@@ -589,3 +621,7 @@ class SourcePriorityTests(unittest.TestCase):
                          (row["xg_h"], row["xg_a"], row["xg_provider"]))
         self.assertEqual((7, 3, "football_data"),
                          (row["cor_h"], row["cor_a"], row["corners_provider"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
