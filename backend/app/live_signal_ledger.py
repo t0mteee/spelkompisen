@@ -324,7 +324,7 @@ def _refresh_pinnacle(event: dict) -> Optional[dict]:
     bulkobservationen, som i värsta fall bara märks `stale` som förut.
     """
     ids = [str(i) for i in (event.get("matchup_ids") or []) if i]
-    if not ids:
+    if not ids or not pinnacle.enabled():
         return None
     try:
         with pinnacle.Pinnacle(timeout=6.0) as client:
@@ -347,6 +347,13 @@ class _LivePriceCollector:
     def _catalogue(self, source: str) -> dict:
         if source in self._catalogues:
             return self._catalogues[source]
+        if source == "pinnacle" and not pinnacle.enabled():
+            # Avstängd (spärrar Sverige): inget anrop, märkt som avstängd —
+            # aldrig som ett källfel eller en frånvaro hos källan.
+            result = {"rows": [], "age_s": None, "checked_at": _iso(_now()),
+                      "error": "source_disabled"}
+            self._catalogues[source] = result
+            return result
         try:
             if source == "svenskaspel":
                 rows = kambi.live_events(timeout=8.0)

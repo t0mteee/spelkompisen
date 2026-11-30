@@ -9,6 +9,7 @@ priser som var fyra dygn gamla.
 import datetime as dt
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -192,6 +193,7 @@ def _draw(close, n=3, product=PRODUCT):
     return draw
 
 
+@mock.patch("app.pinnacle.ENABLED", True)  # avstängd som standard sedan 2026-11-30
 class AnalysisPathTests(FreshnessStore, unittest.TestCase):
     """/api/analysis och /api/system bygger på main._analyze."""
 
@@ -346,6 +348,7 @@ class NotifyPathTests(FreshnessStore, unittest.TestCase):
         self.assertEqual({1}, set(seen["sharp"]))
 
 
+@mock.patch("app.pinnacle.ENABLED", True)  # avstängd som standard sedan 2026-11-30
 class InputHealthTextTests(unittest.TestCase):
     def test_oddsvarningen_bar_orsaken_men_samma_niva(self):
         draw = _draw(NOW + dt.timedelta(hours=5), n=2)

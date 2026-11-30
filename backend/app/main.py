@@ -400,6 +400,22 @@ def draw(product: str = "stryktipset", draw: int | None = None):
     return draw_to_dict(_get_draw(product, draw))
 
 
+def _bomben_pinnacle_index():
+    """Pinnacles index för Bomben, eller None (folk-only).
+
+    Avstängd Pinnacle (pinnacle.ENABLED, spärrar Sverige sedan 2026-11-05)
+    frågas inte alls — förut gav varje sidvisning ett 403-anrop.
+    """
+    from . import pinnacle as pinnacle_mod
+    if not pinnacle_mod.enabled():
+        return None
+    try:
+        with Pinnacle() as p:
+            return p.soccer_index(include_without_odds=True)
+    except Exception:  # noqa: BLE001 — Pinnacle kan Cloudflare-blockas; folk-only då
+        return None
+
+
 @app.get("/api/bomben")
 def bomben(draw: int | None = None):
     """Bomben-analys: exakt-resultat-modell (Pinnacle-xg → Poisson) vs folkets
@@ -413,11 +429,7 @@ def bomben(draw: int | None = None):
         else next((x for x in draws if x.get("drawState") == "Open"), draws[0])
     if not d:
         raise HTTPException(404, f"Bomben-omgång {draw} hittades inte")
-    try:
-        with Pinnacle() as p:
-            idx = p.soccer_index(include_without_odds=True)
-    except Exception:  # noqa: BLE001 — Pinnacle kan Cloudflare-blockas; folk-only då
-        idx = None
+    idx = _bomben_pinnacle_index()
     res = bomben_mod.analyze_bomben(d, idx)
     jp = 0.0
     with SvenskaSpel() as ss:
@@ -439,11 +451,7 @@ def bomben_system(draw: int, budget: float = 50.0, row_price: float = 1.0):
     d = next((x for x in draws if x["drawNumber"] == draw), None)
     if not d:
         raise HTTPException(404, f"Bomben-omgång {draw} hittades inte")
-    try:
-        with Pinnacle() as p:
-            idx = p.soccer_index(include_without_odds=True)
-    except Exception:  # noqa: BLE001
-        idx = None
+    idx = _bomben_pinnacle_index()
     res = bomben_mod.analyze_bomben(d, idx)
     sysm = bomben_mod.build_bomben_system(res, budget=budget, row_price=row_price)
     sysm["draw_number"] = draw

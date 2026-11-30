@@ -17,7 +17,7 @@ def _price(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 1
 
 
-def _level(counts: dict, issues: list) -> str:
+def _level(counts: dict, issues: list, pinnacle_on: bool = True) -> str:
     """error = 1X2 saknas helt; info = Pinnacle saknas men varje sådan match har
     en referens (pool-reference-v1) och SvS 1X2 är komplett — Ö/U-hålet är
     då känt (ingen källa har totalen sedan Pinnacle stängde) och larmar inte
@@ -26,12 +26,18 @@ def _level(counts: dict, issues: list) -> str:
         return "error"
     if not issues:
         return "ok"
+    if not pinnacle_on:
+        # Pinnacle avstängd (spärrar Sverige): bygget kör på SvS 1X2 + Kambis
+        # Ö/U-reserv. Ett saknat Ö/U är känt och aldrig en gul varning.
+        return "info"
     covered = (counts["missing_svs"] == 0 and counts["missing_sharp"] > 0
                and counts["reference_1x2"] == counts["missing_sharp"])
     return "info" if covered else "warning"
 
 
 def report(analysis):
+    from . import pinnacle
+    pinnacle_on = pinnacle.enabled()
     issues = []
     counts = {"missing_sharp": 0, "missing_svs": 0, "missing_all": 0, "missing_total": 0,
               "stale_sharp": 0, "reference_1x2": 0, "total_kambi": 0}
@@ -54,6 +60,9 @@ def report(analysis):
                 ("missing_total", not total, "Ö/U")):
             if missing_value:
                 counts[key] += 1
+                # Avstängd Pinnacle är ingen brist per match (räknas ändå).
+                if key == "missing_sharp" and not pinnacle_on:
+                    continue
                 missing.append(label)
         if not svs and not sharp:
             counts["missing_all"] += 1
@@ -76,5 +85,10 @@ def report(analysis):
     return {"version": VERSION, "freshness_version": FRESHNESS_VERSION,
             "product": analysis.product, "draw_number": analysis.draw_number,
             "analysis_fetched_at": analysis.fetched_at, "n_matches": len(analysis.matches),
-            "level": _level(counts, issues),
+            "level": _level(counts, issues, pinnacle_on),
+            "pinnacle_enabled": pinnacle_on,
+            "basis": (None if pinnacle_on else
+                      f"Bygget kör på Svenska Spels 1X2 och Kambis Ö/U-reserv "
+                      f"(Pinnacle avstängd). Referens Smarkets/SBOBET: "
+                      f"{counts['reference_1x2']} av {len(analysis.matches)} matcher."),
             **counts, "issues": issues}

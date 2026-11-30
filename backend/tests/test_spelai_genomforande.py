@@ -225,7 +225,7 @@ class RegistreringTests(unittest.TestCase):
         service = tjanster.BY_KEY["spelai-genomfor"]
         self.assertEqual("com.saman.spelai.genomfor", service.label)
         self.assertTrue(service.scheduled)
-        self.assertIn("spelai-genomfor", tjanster.GROUPS["spelai"])
+        self.assertIn("spelai-genomfor", tjanster.GROUPS["spelai-alla"])
         self.assertIn(("spelai-genomfor", False), vakt.JOBS)
         plist = plistlib.loads((ROOT / "backend" / "scripts"
                                 / "com.saman.spelai.genomfor.plist").read_bytes())

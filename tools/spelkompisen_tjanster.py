@@ -194,7 +194,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "spelkompisen": tuple(
         service.key for service in SERVICES if service.project == "Spelkompisen"
     ),
-    "spelai": tuple(
+    # Gruppen heter INTE "spelai": det namnet är facitsidans tjänst, och en
+    # grupp med samma namn skuggade den (`omstart spelai` startade om alla sex).
+    "spelai-alla": tuple(
         service.key for service in SERVICES if service.project == "spel-ai-kompisen"
     ),
     "chartervakt": tuple(
@@ -418,7 +420,8 @@ Tjänster:
 Grupper:
   all            alla tjänster
   spelkompisen   API, webb och Spelkompisens två insamlare
-  spelai         spel-ai-kompisens facitsida (schemaläggaren)
+  spelai         spel-ai-kompisens facitsida (schemaläggaren), bara den tjänsten
+  spelai-alla    alla sex spel-ai-kompisen-tjänster
   spelai-roller  spel-ai-kompisens rollkörningar och GitHub-spegel
   spelai-genomfor besvarade beslut genomförs automatiskt
   spelai-chatt   spel-ai-kompisens chatt (Remote Control)
@@ -470,7 +473,7 @@ def _print_status(launchd: Launchd, services: Sequence[Service]) -> int:
 
     unhealthy = [
         service.key for service in services
-        if not states.get(service.label, {}).get("loaded")
+        if not service_is_healthy(service, states.get(service.label))
     ]
     return 1 if unhealthy else 0
 

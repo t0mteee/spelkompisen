@@ -12,6 +12,7 @@ Inofficiellt API — kan ändras utan förvarning.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import time
 from typing import Optional
 
@@ -25,6 +26,21 @@ from .odds_provider import (EXACT, PART, WEAK, _best_side, pool_side_score, pool
                             diagnostic_team_sim, is_side_market, league_squad,
                             with_league_squad)
 from .derive import derive_1x2, goal_expectations
+
+# Pinnacle spärrar Sverige sedan 2026-11-05 09:30Z (Cloudflare 403). Att gå runt
+# spärren är stängt (källgränsen). Avstängd som standard sedan 2026-11-30
+# (nattpasset, WP-A): insamlingen, poolens sharp, m20-reserven, liveblindtestet,
+# Bomben och poolkupongernas live-1X2 frågar inte Pinnacle alls, och inga
+# falska frånvaro-/hälsorader skrivs. Källprovet kör den som tyst veckoprov
+# (scripts/kalltest_ip.py) och vakten säger till om den svarar igen. Historiska
+# rader är orörda. Slå på med PINNACLE_ENABLED=1 i backend/.env — ett eget beslut.
+ENABLED = os.getenv("PINNACLE_ENABLED", "0") == "1"
+
+
+def enabled() -> bool:
+    """Läs flaggan vid anropet (testerna patchar `pinnacle.ENABLED`)."""
+    return bool(ENABLED)
+
 
 BASE = "https://guest.api.arcadia.pinnacle.com/0.1"
 GUEST_KEY = "CmX2KcMrXuFmNg6YFbmTxE0y9CIrOi0R"  # publik guest-nyckel som webben använder

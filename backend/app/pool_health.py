@@ -35,6 +35,10 @@ SETTLEMENT_GRACE_MIN = 20
 # borde ha gjort 2026-08-21.
 BACKUP_STATUS_PATH = Path.home() / "Backups" / "spelkompisen" / "status.json"
 BACKUP_MAX_AGE_H = 36
+# En kopia som bara finns på serverns egen disk skyddar inte mot diskfel eller
+# stöld. Två missade GitHub-nätter är ett FEL (röd hälsa och menyrad), inte en
+# varning som tyst blir kvar (nattpasset 2026-11-30, WP-A).
+BACKUP_NOT_PUSHED_ERROR_H = 48
 # Pinnacle-täckning (pool-sharp-freshness-v1) för öppna omgångar som stänger
 # inom 48 h: under 70 % matcher med färsk sharp är en varning, aldrig ett fel
 # — tidigt saknade priser kan vara Pinnacles eget utbud.
@@ -118,7 +122,9 @@ def _backup_issues(issues: list[dict], path: Path, now: dt.datetime) -> None:
                last_ok_at=status.get("last_ok_at"))
     elif last_push is None or last_push < limit:
         when = _iso(last_push) if last_push else "aldrig"
-        _issue(issues, "warning", "server", "backup_not_pushed",
+        hard = now - dt.timedelta(hours=BACKUP_NOT_PUSHED_ERROR_H)
+        level = "error" if last_push is None or last_push < hard else "warning"
+        _issue(issues, level, "server", "backup_not_pushed",
                f"databasbackupen har inte nått GitHub sedan {when}{error}",
                last_pushed_at=status.get("last_pushed_at"))
 
@@ -240,6 +246,12 @@ def report(store, *, now: Optional[dt.datetime] = None,
             # PH3 använder bara det som passerar pool-sharp-freshness-v1 —
             # varna när för lite gör det nära spelstopp.
             if (draw["close"] - now).total_seconds() / 3600 > SHARP_COVERAGE_WITHIN_H:
+                continue
+            # Pinnacle avstängd (pinnacle.ENABLED, spärrar Sverige sedan
+            # 2026-11-05): ingen omgång kan få färsk Pinnacle, så täckningen
+            # är ingen varning. SvS-oddsen och Kambis Ö/U bär bygget.
+            from . import pinnacle as pinnacle_mod
+            if not pinnacle_mod.enabled():
                 continue
             cov = _sharp_coverage(store, product, draw, now)
             hours_left = (draw["close"] - now).total_seconds() / 3600

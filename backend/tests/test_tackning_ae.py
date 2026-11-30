@@ -4,6 +4,7 @@ namnregel i poolmatcharen och diagnostik av avslag."""
 import datetime as dt
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -160,6 +161,9 @@ def _draw(matches):
         for i, (h, a) in enumerate(matches, start=1)])
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class VarvIndexTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

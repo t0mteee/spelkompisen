@@ -81,8 +81,8 @@ def snapshot(src: pathlib.Path, dest: pathlib.Path) -> None:
     insamlingen skriver var femte minut. I WAL-läge blockerar en läsare inte
     skrivare, så ett enda steg är både säkert och snabbt.
     """
-    source = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
-    target = sqlite3.connect(dest)
+    source = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=30.0)
+    target = sqlite3.connect(dest, timeout=30.0)
     try:
         source.backup(target)
         # Kopian ska vara en fristående fil, inte en WAL-databas som kräver
@@ -148,13 +148,53 @@ def rotate(daily_dir: pathlib.Path, keep: int) -> list[str]:
     return removed
 
 
-def _git(repo: pathlib.Path, *args: str) -> str:
+# Transporten mot GitHub under launchd (2026-11-30, nattpasset WP-A): pushen
+# föll 04:15 med "github.com:22: Undefined error: 0" medan samma push gick
+# interaktivt. Git kördes utan BatchMode, utan stdin och utan omförsök. Nu: IPv4,
+# BatchMode, timeout och keepalive; inget lösenordsprompt; tre omförsök med
+# backoff, där senare försök går via ssh.github.com:443 (samma värdnyckel).
+SSH_BASE = ("ssh -4 -o BatchMode=yes -o ConnectTimeout=20 "
+            "-o ServerAliveInterval=15 -o ServerAliveCountMax=4")
+SSH_PORT_443 = SSH_BASE + " -p 443 -o HostName=ssh.github.com -o HostKeyAlias=github.com"
+PUSH_TRANSPORTS = (SSH_BASE, SSH_PORT_443, SSH_PORT_443)
+PUSH_BACKOFF_S = (10, 30, 60)
+
+
+def _git_env(ssh_command: str = SSH_BASE) -> dict:
+    env = {**os.environ, "GIT_SSH_COMMAND": ssh_command, "GIT_TERMINAL_PROMPT": "0"}
+    return env
+
+
+def _git(repo: pathlib.Path, *args: str, ssh_command: str = SSH_BASE) -> str:
     result = subprocess.run(["git", *args], cwd=repo, capture_output=True,
-                            text=True, timeout=900)
+                            text=True, timeout=900, stdin=subprocess.DEVNULL,
+                            env=_git_env(ssh_command))
     if result.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: "
                            f"{(result.stderr or result.stdout).strip()[:300]}")
     return result.stdout.strip()
+
+
+def _push_with_retries(repo: pathlib.Path, sleep=None) -> int:
+    """Force-pusha main; returnerar vilket försök (1-baserat) som gick igenom."""
+    import time
+    sleep = sleep or time.sleep
+    errors = []
+    for attempt, (transport, wait) in enumerate(zip(PUSH_TRANSPORTS, PUSH_BACKOFF_S), 1):
+        try:
+            _git(repo, "push", "-q", "-f", "origin", "main", ssh_command=transport)
+            return attempt
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"försök {attempt}: {exc}"[:200])
+            if attempt < len(PUSH_TRANSPORTS):
+                sleep(wait)
+    raise RuntimeError(" | ".join(errors))
+
+
+def _gc(repo: pathlib.Path) -> None:
+    """Släpp gamla kopior lokalt, annars växer .git med ~300 MB per natt."""
+    _git(repo, "reflog", "expire", "--expire=now", "--all")
+    _git(repo, "gc", "-q", "--prune=now")
 
 
 README = """# Spelkompisen — databasbackup (PRIVAT)
@@ -180,7 +220,7 @@ spelkompisen-repot.
 
 
 def publish(gz_path: pathlib.Path, repo: pathlib.Path, remote: str,
-            manifest: dict, identity: tuple[str, str]) -> None:
+            manifest: dict, identity: tuple[str, str], sleep=None) -> int:
     """Ersätt backup-repots innehåll med en commit och force-pusha den."""
     if remote not in ALLOWED_REMOTES:
         raise RuntimeError(f"otillåtet backup-repo: {remote}")
@@ -192,6 +232,13 @@ def publish(gz_path: pathlib.Path, repo: pathlib.Path, remote: str,
         raise RuntimeError("backup-repots origin stämmer inte med spärren")
     _git(repo, "config", "user.name", identity[0])
     _git(repo, "config", "user.email", identity[1])
+    # Städa FÖRE den nya kopian: en misslyckad push förr hoppade över
+    # städningen (den låg efter pushen) och .git växte varje natt.
+    if (repo / ".git" / "HEAD").exists():
+        try:
+            _gc(repo)
+        except RuntimeError:
+            pass
     for child in repo.iterdir():
         if child.name == ".git":
             continue
@@ -212,10 +259,14 @@ def publish(gz_path: pathlib.Path, repo: pathlib.Path, remote: str,
     if "main" in branches:
         _git(repo, "branch", "-D", "main")
     _git(repo, "branch", "-m", "main")
-    _git(repo, "push", "-q", "-f", "origin", "main")
-    # Släpp gamla kopior lokalt också, annars växer .git med 150 MB per natt.
-    _git(repo, "reflog", "expire", "--expire=now", "--all")
-    _git(repo, "gc", "-q", "--prune=now")
+    try:
+        return _push_with_retries(repo, sleep)
+    finally:
+        # Släpp gamla kopior lokalt även när pushen fallerar.
+        try:
+            _gc(repo)
+        except RuntimeError:
+            pass
 
 
 def _project_commit() -> Optional[str]:
@@ -272,15 +323,22 @@ def run(src: pathlib.Path, root: pathlib.Path, remote: str, keep: int,
             if not (daily / stale.name[:-len(".json")]).exists():
                 stale.unlink()
         if push:
-            publish(gz_path, root / "github", remote, manifest, identity)
-            status.update({"pushed": True, "last_pushed_at": _iso(now)})
+            attempt = publish(gz_path, root / "github", remote, manifest, identity)
+            status.update({"pushed": True, "last_pushed_at": _iso(now),
+                           "push_attempt": attempt})
     except Exception as exc:  # noqa: BLE001 — status ska alltid skrivas
         # `ok` avser den lokala kopian och `pushed` publiceringen. Ett nätfel
         # vid push lämnar alltså ok=True, pushed=False och felet synligt.
         status["error"] = f"{type(exc).__name__}: {exc}"[:400]
-    status_path.write_text(json.dumps(status, ensure_ascii=False, indent=1) + "\n",
-                           encoding="utf-8")
+    _write_atomic(status_path, json.dumps(status, ensure_ascii=False, indent=1) + "\n")
     return status
+
+
+def _write_atomic(path: pathlib.Path, text: str) -> None:
+    """Skriv via .tmp + os.replace så vakten aldrig läser en halv status.json."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def main() -> int:

@@ -203,7 +203,7 @@ class RegistreringTests(unittest.TestCase):
         self.assertEqual("com.saman.spelai.roller", service.label)
         self.assertEqual("spel-ai-kompisen", service.project)
         self.assertTrue(service.scheduled)
-        self.assertIn("spelai-roller", tjanster.GROUPS["spelai"])
+        self.assertIn("spelai-roller", tjanster.GROUPS["spelai-alla"])
         self.assertIn(("spelai-roller", False), vakt.JOBS)
         plist = plistlib.loads((ROOT / "backend" / "scripts"
                                 / "com.saman.spelai.roller.plist").read_bytes())

@@ -1,6 +1,7 @@
 import datetime as dt
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -198,6 +199,9 @@ class PoolHealthTests(unittest.TestCase):
 
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class PoolHealthFreshnessTests(unittest.TestCase):
     """2026-09-24: färsk Pinnacle-täckning nära spelstopp och stoppad
     styrkeshadow är VARNINGAR som gäller nu — inte historiska bortfall."""

@@ -900,7 +900,8 @@ def attach_live_odds(store: Storage, states: list[dict]) -> None:
 
     # 2. Pinnacle — endast per-matchup-pris med HTTP Age ≤90 s. Bulken används
     # för identiteten och som reserv bara när även den råkar vara lika färsk.
-    if unresolved:
+    # Avstängd Pinnacle (pinnacle.ENABLED, spärrar Sverige): hoppa över.
+    if unresolved and pinnacle.enabled():
         try:
             with pinnacle.Pinnacle(timeout=8.0) as client:
                 pinnacle_events = client.soccer_live_totals()

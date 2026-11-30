@@ -9,6 +9,7 @@ herr-/damrader med samma lagnamn och avspark (den adversariala kontrollen).
 """
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -279,6 +280,7 @@ def _draw(home, away, home_iso, away_iso, start):
         match_start=start)])
 
 
+@mock.patch("app.pinnacle.ENABLED", True)  # avstängd som standard sedan 2026-11-30
 class SharpServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

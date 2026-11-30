@@ -278,10 +278,9 @@ def check_flashscore() -> tuple[bool, str, bool | None]:
 CHECKS = (
     ("svenskaspel", check_svenskaspel, True,
      "poolspelen: omgångar, streck, omsättning, resultat"),
-    # Pinnacle spärrar Sverige sedan 2026-11-05 (403 från Cloudflare). Provet
-    # står kvar som stöd så att vi ser om den kommer tillbaka.
-    ("pinnacle", check_pinnacle, False,
-     "sharp-ankaret: värdemotorn, CLV-facitet och steam (spärrad sedan 2026-11-05)"),
+    # Pinnacle spärrar Sverige sedan 2026-11-05 (403 från Cloudflare) och är
+    # avstängd i insamlingen sedan 2026-11-30 (pinnacle.ENABLED). Den provas
+    # i ett eget tyst veckoprov (PINNACLE_VECKOPROV nedan), inte här.
     ("smarkets", check_smarkets, False,
      "referenspris 1X2 (börs) i Oddset-delen"),
     ("sbobet", check_sbobet, False,
@@ -311,6 +310,16 @@ VECKOPROV = (
 )
 VECKOPROV_LOG = "sofascore-veckoprov.jsonl"
 VECKOPROV_DAGAR = 7
+
+# Pinnacle (nattpasset 2026-11-30, WP-A): ur det ordinarie källprovet (4× 403
+# per dygn och ett kvitterat larm som löpte ut 2026-12-06) till ett tyst
+# veckoprov i en EGEN logg, samma mönster som Sofascore. Vakten säger bara
+# till när Pinnacle svarar igen; att slå på insamlingen är ett eget beslut.
+PINNACLE_VECKOPROV = (
+    ("pinnacle", check_pinnacle,
+     "Pinnacles gäst-API (sharp-ankaret före spärren 2026-11-05)"),
+)
+PINNACLE_VECKOPROV_LOG = "pinnacle-veckoprov.jsonl"
 
 
 def _veckoprov_dags(path: Path, now: dt.datetime) -> bool:
@@ -585,6 +594,8 @@ def main() -> None:
         sys.exit(report(args.logg))
     code = run_once(args.tyst, args.logg)
     run_veckoprov((args.logg or LOG).with_name(VECKOPROV_LOG), args.tyst)
+    run_veckoprov((args.logg or LOG).with_name(PINNACLE_VECKOPROV_LOG), args.tyst,
+                  PINNACLE_VECKOPROV)
     sys.exit(code)
 
 

@@ -135,14 +135,11 @@ AREAS = ("jobb", "kallor", "backend", "drift", "tester", "server", "experiment")
 # Saman 2026-11-06: "Pinnacle är nog körd"; att gå runt spärren är stängt
 # (källgränsen). Värdemotorn ankras av Smarkets/SBOBET (anchor-v1). Källprovet
 # fortsätter så att vi ser om den kommer tillbaka; kvitteringen löper en månad.
-KANDA_FEL: tuple[dict, ...] = (
-    {"kind": "kalla_nere", "key": "pinnacle", "text": "403",
-     "varfor": "Pinnacle spärrar svenska IP-adresser sedan 2026-11-05 09:30Z "
-               "(Cloudflare 403, även www.pinnacle.com).",
-     "beslut": "Saman 2026-11-06: Pinnacle är nog körd. Ingen väg runt spärren; "
-               "Smarkets och SBOBET ankrar värdemotorn (anchor-v1).",
-     "kvitterad": "2026-11-06", "till": "2026-12-06"},
-)
+# 2026-11-30 (nattpasset, WP-A): Pinnacles kvittering (till 2026-12-06) är
+# borttagen. Pinnacle är avstängd i insamlingen (pinnacle.ENABLED) och ligger i
+# ett tyst veckoprov (L2, check_pinnacle_veckoprov), så `kalla_nere:pinnacle`
+# kan inte uppstå längre.
+KANDA_FEL: tuple[dict, ...] = ()
 
 Runner = Callable[..., tuple[int, str, str]]
 
@@ -434,8 +431,13 @@ def check_insamling(ctx: Ctx) -> list[dict]:
         open_draws = [t for t in (_at(row[0]) for row in conn.execute(
             "SELECT reg_close_time FROM draws WHERE state='Open'")) if t and t > ctx.now]
         pool = _latest_time(conn, "SELECT fetched_at FROM pool_market_capture")
+        # Oddset-varvets livstecken mäts på de AKTIVA bärande källorna (Svenska
+        # Spel och 1X2-ankaret Smarkets), inte på Pinnacle, som är avstängd
+        # sedan 2026-11-30 (spärrar Sverige). Med Pinnacle här hade en
+        # avstängning gett `insamling_star_still:oddset` direkt.
         oddset = _latest_time(conn, "SELECT checked_at FROM oddset_source_health_log "
-                                    "WHERE source='pinnacle' AND scope != 'live'")
+                                    "WHERE source IN ('svenskaspel', 'smarkets') "
+                                    "AND scope != 'live'")
         # ATG:s Big 9/SP96 (beslut driften-2026-10-24-big9-atg): append-only-
         # loggen, en rad per hämtning. Saknas tabellen är insamlingen inte på.
         has_atg = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -450,7 +452,8 @@ def check_insamling(ctx: Ctx) -> list[dict]:
             ("pool", pool, bool(open_draws),
              "poolinsamlingen har inte skrivit någon presence-rad (pool_market_capture)"),
             ("oddset", oddset, True,
-             "Oddset-varvet har inte kontrollerat Pinnacle (oddset_source_health_log)")):
+             "Oddset-varvet har inte kontrollerat Svenska Spel eller Smarkets "
+             "(oddset_source_health_log)")):
         if not active:
             continue  # ingen öppen omgång = inget att samla, inget larm
         if latest is None or ctx.now - latest > limit:
@@ -995,6 +998,13 @@ POOL_PINNACLE_EXEMPEL = 4
 
 def check_poolpinnacle(ctx: Ctx) -> list[dict]:
     from .odds_provider import POOL_ANCHOR_S
+    from . import pinnacle
+
+    if not pinnacle.enabled():
+        # Pinnacle avstängd (spärrar Sverige): ingen poolmatch kan få Pinnacle,
+        # så ett saknat Pinnacle-pris är inget namnfel att utreda.
+        ctx.summary["poolpinnacle"] = {"omgangar": 0, "saknade": 0, "avstangd": True}
+        return []
 
     horizon = ctx.now + dt.timedelta(hours=POOL_PINNACLE_FORE_STOPP_H)
     conn = _ro_connect(ctx.db_path)
@@ -1186,6 +1196,48 @@ def check_sofascore(ctx: Ctx) -> list[dict]:
     return findings
 
 
+# ── L2. Pinnacles veckoprov (nattpasset 2026-11-30) ──────────────────────
+# Pinnacle spärrar Sverige sedan 2026-11-05 och är avstängd i insamlingen
+# (pinnacle.ENABLED). Källprovsjobbet provar den en gång i veckan i en egen
+# logg (scripts/kalltest_ip.py, PINNACLE_VECKOPROV). Tyst tills den svarar.
+PINNACLE_VECKOPROV_LOG = "pinnacle-veckoprov.jsonl"
+
+
+def check_pinnacle_veckoprov(ctx: Ctx) -> list[dict]:
+    path = ctx.data_dir / PINNACLE_VECKOPROV_LOG
+    if not path.exists():
+        return []
+    runs: dict[str, dict] = {}
+    for row in _read_jsonl(path):
+        at = _at(row.get("at"))
+        if at is None:
+            continue
+        run = runs.setdefault(str(row.get("run_id") or str(row["at"])[:16]),
+                              {"at": at, "rows": []})
+        run["at"] = min(run["at"], at)
+        run["rows"].append(row)
+    if not runs:
+        return []
+    latest_run = max(runs.values(), key=lambda run: run["at"])
+    latest_at = latest_run["at"]
+    svarar = any(_outcome(row) == "ok" for row in latest_run["rows"])
+    ctx.summary["pinnacle_veckoprov"] = {"senaste_prov": _iso(latest_at),
+                                         "svarar": svarar}
+    findings = []
+    if svarar:
+        findings.append(_finding(
+            "warning", "kallor", "pinnacle_svarar", "pinnacle",
+            f"Pinnacle svarar igen i veckoprovet {_iso(latest_at)}. Källan är "
+            "avstängd sedan 2026-11-30 (spärrade Sverige 2026-11-05); att slå på "
+            "den (PINNACLE_ENABLED=1) är ett eget beslut.", since=_iso(latest_at)))
+    if ctx.now - latest_at > dt.timedelta(days=VECKOPROV_STALE_D):
+        findings.append(_finding(
+            "info", "kallor", "pinnacle_veckoprov_gammalt", "pinnacle",
+            f"Pinnacles veckoprov kördes senast {_iso(latest_at)} — "
+            "kontrollera jobbet kalltest"))
+    return findings
+
+
 # ── körning ──────────────────────────────────────────────────────────────
 
 CHECKS: tuple[tuple[str, str, Callable[[Ctx], list[dict]]], ...] = (
@@ -1202,6 +1254,7 @@ CHECKS: tuple[tuple[str, str, Callable[[Ctx], list[dict]]], ...] = (
     ("roller", "jobb", check_roller),
     ("livespel", "jobb", check_livespel),
     ("sofascore", "kallor", check_sofascore),
+    ("pinnacle_veckoprov", "kallor", check_pinnacle_veckoprov),
 )
 
 

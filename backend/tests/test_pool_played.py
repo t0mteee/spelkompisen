@@ -4,6 +4,7 @@ import json
 import random
 import tempfile
 import unittest
+from unittest import mock
 import unittest.mock
 from pathlib import Path
 from unittest.mock import patch
@@ -684,6 +685,7 @@ class ChancePerLevelTests(unittest.TestCase):
 CATALOGUE = {"id": "1026062550", "home": "AIK", "away": "Örgryte IS"}
 
 
+@mock.patch("app.pinnacle.ENABLED", True)  # avstängd som standard sedan 2026-11-30
 class LiveOddsForRunningMatchTests(unittest.TestCase):
     """SvS pooldata bär statiska prematch-odds hela omgången. AIK–Örgryte låg
     0–2 i halvtid med 1,55 på AIK (≈60 %) medan livepriset stod i 9,00 (≈8 %)."""

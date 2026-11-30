@@ -240,6 +240,7 @@ def _draw(home, away, home_iso, away_iso, start):
         match_start=start)])
 
 
+@mock.patch("app.pinnacle.ENABLED", True)  # avstängd som standard sedan 2026-11-30
 class SharpServiceTests(unittest.TestCase):
     """Poolmatcharen i sharp_service är den enda vägen med ligamarkörer."""
 

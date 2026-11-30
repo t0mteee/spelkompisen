@@ -118,6 +118,46 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(status["pushed"])
         self.assertIn("otillåtet", status["error"])
 
+    def test_misslyckad_push_provas_om_och_stadar_anda(self):
+        """Fel bara vid push: tre försök med backoff, gc körs ändå, status atomisk."""
+        bare = self.base / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        remote = str(bare)
+        real_git = backup_db._git
+        calls = []
+
+        def flaky(repo, *args, **kwargs):
+            calls.append(args[:1])
+            if args[:1] == ("push",):
+                raise RuntimeError("ssh: connect to host github.com port 22: Undefined error: 0")
+            return real_git(repo, *args, **kwargs)
+
+        sleeps = []
+        with mock.patch.object(backup_db, "ALLOWED_REMOTES", frozenset({remote})), \
+                mock.patch.object(backup_db, "_git", side_effect=flaky), \
+                mock.patch("time.sleep", side_effect=sleeps.append):
+            status = backup_db.run(self.src, self.root, remote, keep=14,
+                                   push=True, now=NOW)
+        self.assertTrue(status["ok"])
+        self.assertFalse(status["pushed"])
+        self.assertIn("försök 3", status["error"])
+        self.assertEqual([10, 30], sleeps)
+        pushes = [c for c in calls if c == ("push",)]
+        self.assertEqual(3, len(pushes))
+        # gc efter det sista push-försöket (finally), inte bara efter lyckad push
+        last_push = max(i for i, c in enumerate(calls) if c == ("push",))
+        self.assertIn(("gc",), calls[last_push:])
+        self.assertFalse((self.root / "status.json.tmp").exists())
+        self.assertEqual(status, json.loads((self.root / "status.json").read_text()))
+
+    def test_git_kor_utan_terminal_och_med_ipv4(self):
+        env = backup_db._git_env()
+        self.assertEqual("0", env["GIT_TERMINAL_PROMPT"])
+        self.assertIn("-4", env["GIT_SSH_COMMAND"])
+        self.assertIn("BatchMode=yes", env["GIT_SSH_COMMAND"])
+        self.assertIn("ssh.github.com", backup_db.PUSH_TRANSPORTS[-1])
+        self.assertIn("HostKeyAlias=github.com", backup_db.PUSH_TRANSPORTS[-1])
+
 
 if __name__ == "__main__":
     unittest.main()

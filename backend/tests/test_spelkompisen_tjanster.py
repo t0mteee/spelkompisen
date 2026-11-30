@@ -128,5 +128,35 @@ class LaunchdTests(unittest.TestCase):
         )
 
 
+class ResolveAndStatusTests(unittest.TestCase):
+    def test_spelai_is_the_single_service_and_group_has_its_own_name(self):
+        picked, error = tjanster._resolve(["spelai"])
+        self.assertIsNone(error)
+        self.assertEqual([s.key for s in picked], ["spelai"])
+        group, error = tjanster._resolve(["spelai-alla"])
+        self.assertIsNone(error)
+        self.assertEqual(len(group), 6)
+        self.assertTrue(all(s.project == "spel-ai-kompisen" for s in group))
+
+    def test_unknown_name_is_an_error(self):
+        picked, error = tjanster._resolve(["finnsinte"])
+        self.assertEqual(picked, [])
+        self.assertIn("finnsinte", error)
+
+    def test_status_exit_code_follows_health_not_only_loaded(self):
+        import contextlib
+        import io
+        runner = FakeRunner(
+            "-\t1\tcom.saman.spelkompisen.backup\n"
+            "-\t0\tcom.saman.spelkompisen.vakt\n"
+        )
+        launchd = tjanster.Launchd(runner, domain="gui/501", local=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bad = tjanster._print_status(launchd, [tjanster.BY_KEY["backup"]])
+            good = tjanster._print_status(launchd, [tjanster.BY_KEY["vakt"]])
+        self.assertEqual(bad, 1)
+        self.assertEqual(good, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -95,6 +95,16 @@ def collect_pinnacle(product: str = "stryktipset",
         if draw is None:
             return None
 
+    # Pinnacle avstängd (pinnacle.ENABLED, spärrar Sverige sedan 2026-11-05):
+    # inget HTTP-anrop och ingen capture. `skipped` gör att pool_dataset inte
+    # bokför "vi frågade inte" som `not_listed` (observationstidsregeln, 6).
+    from . import pinnacle as pinnacle_mod
+    if not pinnacle_mod.enabled():
+        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"draw": draw, "hits": {}, "status": {}, "fetched_at": now,
+                "retrieved_at": now, "cache_age_s": 0,
+                "skipped": "pinnacle_disabled"}
+
     if varv is not None and varv.error:
         return {"draw": draw, "hits": {}, "status": {}, "pinnacle_error": varv.error,
                 "retrieved_at": varv.retrieved_at, "fetched_at": varv.retrieved_at,

@@ -411,8 +411,13 @@ class InsamlingTests(Base):
             for scope, at in (("1x2", health_at), ("live", "2026-09-25T23:59:00Z")):
                 store.conn.execute(
                     "INSERT OR IGNORE INTO oddset_source_health_log "
-                    "VALUES ('pinnacle', 'x', ?, ?, 1, 3, NULL)",
+                    "VALUES ('svenskaspel', 'x', ?, ?, 1, 3, NULL)",
                     (scope, at))
+                # Pinnacle är avstängd (2026-11-30): en färsk Pinnacle-rad får
+                # inte längre bevisa att Oddset-varvet lever.
+                store.conn.execute(
+                    "INSERT OR IGNORE INTO oddset_source_health_log "
+                    "VALUES ('pinnacle', 'x', 'markets', '2026-09-25T23:59:00Z', 1, 3, NULL)")
             store.conn.commit()
         finally:
             store.close()
@@ -536,6 +541,7 @@ class IdentitetTests(Base):
         self.assertIn(("identitet", "jobb", vakt.check_identitet), vakt.CHECKS)
 
 
+@mock.patch("app.pinnacle.ENABLED", True)
 class PoolPinnacleTests(Base):
     """I. Poolmatch utan Pinnacle 6 h före stopp trots kandidat (vakt-v4).
 
@@ -725,17 +731,15 @@ class SofascoreVeckoprovTests(Base):
         self.assertIn(("sofascore", "kallor", vakt.check_sofascore), vakt.CHECKS)
         self.assertNotIn("sofascore", {r["key"] for r in vakt.KANDA_FEL})
 
-    def test_pinnacles_sparr_ar_kand_men_bara_med_403(self):
-        now = dt.datetime(2026, 11, 6, 2, 0, tzinfo=dt.timezone.utc)
+    def test_pinnacle_ar_inte_langre_kand_utan_avstangd(self):
+        # 2026-11-30: kvitteringen (till 2026-12-06) är borttagen; Pinnacle är
+        # avstängd i insamlingen och ligger i ett eget tyst veckoprov.
+        now = dt.datetime(2026, 12, 7, 2, 0, tzinfo=dt.timezone.utc)
         fynd = [{"level": "error", "kind": "kalla_nere", "key": "pinnacle",
-                 "message": "pinnacle har fallerat i 3 källprov i rad: status 403"},
-                {"level": "error", "kind": "kalla_nere", "key": "pinnacle",
-                 "message": "pinnacle har fallerat i 3 källprov i rad: ConnectError"}]
+                 "message": "pinnacle har fallerat i 3 källprov i rad: status 403"}]
         vakt.markera_kanda(fynd, now)
-        self.assertIn("kand", fynd[0])
-        self.assertNotIn("kand", fynd[1])
-        self.assertEqual("error", fynd[0]["level"])
-
+        self.assertNotIn("kand", fynd[0])
+        self.assertNotIn("pinnacle", {k.get("key") for k in vakt.KANDA_FEL})
 
 class DriftTests(Base):
     def runner(self, extra: dict | None = None) -> FakeRunner:

@@ -100,6 +100,9 @@ class PinnacleCacheAgeTests(unittest.TestCase):
             {"line": 2.5, "O": 1.95, "U": 1.95}, rows[0]["total"])
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class CollectionPresenceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -776,6 +779,9 @@ class CollectionPresenceTests(unittest.TestCase):
         deep.assert_called()
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class MultiSourceLeagueTests(unittest.TestCase):
     """Europacuperna är TVÅ ligor hos Pinnacle och TVÅ vägar hos Kambi
     (huvudturnering + kval) — collect ska hämta och slå ihop samtliga."""
@@ -878,6 +884,9 @@ class _NoExchange:
         pass
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class IdentityBeyondListWindowTests(unittest.TestCase):
     """Länkningen får inte begränsas av listfönstret (2026-10-03).
 

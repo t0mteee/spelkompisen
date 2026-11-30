@@ -18,7 +18,12 @@ from typing import Optional
 from . import kambi
 from . import oddset_value
 from .derive import derive_1x2
+from . import pinnacle as _pinnacle_mod
 from .pinnacle import Pinnacle, american_to_decimal, cache_adjusted_iso
+
+
+class _PinnacleDisabled(Exception):
+    """Intern signal: Pinnacle är avstängd (pinnacle.ENABLED) — inget anrop."""
 from .storage import Storage
 
 LEAGUES = [
@@ -185,7 +190,6 @@ BOOKS = [
 ]
 
 
-@functools.lru_cache(maxsize=1)
 def active_sources() -> frozenset[str]:
     """Källor som FAKTISKT samlas i dag — härlett, aldrig uppräknat.
 
@@ -197,11 +201,17 @@ def active_sources() -> frozenset[str]:
     """
     from .oddset_value import ANCHOR_SOURCES, SHADOW_SOURCES
     from .live_radar import LIVE_SOURCES
-    return frozenset(
+    from . import pinnacle
+    sources = (
         {"pinnacle", "svenskaspel"}                    # sharp + huvudbok
         | {book["key"] for book in BOOKS}              # mjuka böcker
         | set(ANCHOR_SOURCES) | set(SHADOW_SOURCES)    # ankare/skugga
         | set(LIVE_SOURCES))                           # live-radarn
+    # Pinnacle avstängd (spärrar Sverige): samlas inte, ska inte åldras till
+    # "fel" i UI:t. Spärren i ANCHOR_SOURCES står kvar — den styr värderingen.
+    if not pinnacle.enabled():
+        sources.discard("pinnacle")
+    return frozenset(sources)
 
 
 def passive_sources() -> frozenset[str]:
@@ -217,18 +227,19 @@ def passive_sources() -> frozenset[str]:
     * `bet365`, `betfair_ex` och `betinasia` (REFERENCE_BOOKS) är
       referensböcker via Betexplorer: visas och mäts, aldrig bok att slå
       eller ankare.
-    * `smarkets` är kvar i ANCHOR_SOURCES som SÄKERHETSSPÄRR — utan den blir
-      den en spelbar bok igen (184 av 476 felaktiga flaggor 2026-07-25) — men
-      andra ankaret är bortkopplat sedan 2026-08-07 och `anchor2_*` skrivs som
-      NULL. Serien samlas vidare enbart för den förregistrerade
-      promotionsregeln i `docs/tva-ankare-2026-07-25.md`.
+    * `smarkets` är INTE passiv sedan anchor-v1 (2026-11-06): den är
+      1X2-ankaret i värdemotorn. Den stod här som "andra ankaret" (bortkopplat
+      2026-08-07) och fick därför ett ankarfel att se ut som brus (rättat
+      2026-11-30, nattpasset WP-A).
 
     Spärren och användningen hålls alltså isär: den här listan säger något om
     KONSUMTION, inte om huruvida källan får vara en bok.
     """
-    from .oddset_value import ANCHOR2_SOURCE, REFERENCE_BOOKS, SHADOW_SOURCES
+    from .oddset_value import ANCHOR_BY_MARKET, REFERENCE_BOOKS, SHADOW_SOURCES
     # Referensböckerna (bet365, Betfair Exchange, BetInAsia) matar inget beslut.
-    return frozenset(set(SHADOW_SOURCES) | {ANCHOR2_SOURCE} | set(REFERENCE_BOOKS))
+    passive = set(SHADOW_SOURCES) | set(REFERENCE_BOOKS)
+    # Ett aktivt marknadsankare matar värde, steam och notiser — aldrig passivt.
+    return frozenset(passive - set(ANCHOR_BY_MARKET.values()))
 
 
 DEEP_MARKETS_DAYS = 7      # Kambi AH/ÖU per event bara för matcher inom N dygn
@@ -986,7 +997,15 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
             pin_cache_age_s = 0
             pin_observed_at = at
             pin_rows = []
+            # Pinnacle avstängd (pinnacle.ENABLED, spärrar Sverige sedan
+            # 2026-11-05): inget anrop, ingen hälsorad och ingen frånvaro-
+            # markering — "vi frågade inte" är ingen observation (regel 6).
+            pin_enabled = _pinnacle_mod.enabled()
+            if not pin_enabled:
+                pin_ok = False
             try:
+                if not pin_enabled:
+                    raise _PinnacleDisabled()
                 # Cuperna är TVÅ Pinnacle-ligor (huvudturnering + kval). Varje
                 # id hämtas separat och raderna stämplas med sitt EGET anrops
                 # observationstid (_observed_at/_age_s): batcharna kan ligga
@@ -1014,11 +1033,14 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     for r in batch:
                         r["_observed_at"], r["_age_s"] = observed, age_s
                     pin_rows.extend(batch)
+            except _PinnacleDisabled:
+                pass
             except Exception as e:  # noqa: BLE001 — Arcadia Cloudflare-blockar ibland
                 pin_ok, pin_error = False, str(e)
                 report["errors"].append(f"pinnacle {lg['key']}: {e}")
-            store.oddset_record_source_health(
-                "pinnacle", lg["key"], "markets", at, pin_ok, len(pin_rows), pin_error)
+            if pin_enabled:
+                store.oddset_record_source_health(
+                    "pinnacle", lg["key"], "markets", at, pin_ok, len(pin_rows), pin_error)
             pin_seen: set[str] = set()
             for r in pin_rows:
                 pin_observed_at = r.get("_observed_at") or pin_observed_at

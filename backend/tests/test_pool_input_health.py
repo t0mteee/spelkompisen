@@ -1,5 +1,6 @@
 from types import SimpleNamespace as NS
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 from app.pool_input_health import report
@@ -18,6 +19,9 @@ def analysis(*matches):
               matches=list(matches), turnover=1000, row_price=1)
 
 
+# Pinnacle är avstängd som standard sedan 2026-11-30 (pinnacle.ENABLED);
+# testerna här prövar beteendet NÄR den är påslagen.
+@mock.patch("app.pinnacle.ENABLED", True)
 class InputHealthTests(unittest.TestCase):
     def test_fullstandigt_underlag_ar_tyst(self):
         r = report(analysis(match()))
@@ -72,6 +76,7 @@ class InputHealthTests(unittest.TestCase):
         self.assertEqual(a.fetched_at, r["input_health"]["analysis_fetched_at"])
 
 
+@mock.patch("app.pinnacle.ENABLED", True)
 class ReferensTests(unittest.TestCase):
     """pool-reference-v1: Smarkets/SBOBET i Pinnacles ställe, bara visning."""
 
