@@ -132,8 +132,14 @@ export function BeslutView({ focus = null }) {
     .then((value) => { setData(value); setError(null) })
     .catch((e) => setError(e.message))
   useEffect(() => {
-    load()
-    get('/api/spelai/notiser').then(setNotiser).catch(() => setNotiser(null))
+    let alive = true
+    get('/api/spelai/inbox')
+      .then((value) => { if (alive) { setData(value); setError(null) } })
+      .catch((e) => { if (alive) setError(e.message) })
+    get('/api/spelai/notiser')
+      .then((value) => { if (alive) setNotiser(value) })
+      .catch(() => { if (alive) setNotiser(null) })
+    return () => { alive = false }
   }, [])
   // Ett beslut som genomförs uppdateras av sig självt medan sidan är synlig.
   const running = (data?.poster || []).some((p) => p.genomforande?.status === 'pagar')

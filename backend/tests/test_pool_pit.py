@@ -404,8 +404,9 @@ class SystemLedgerTests(unittest.TestCase):
         self.assertEqual(4, len(rows))
         self.assertTrue(all((r[1], r[2]) == (5000, 5000.0) for r in rows))
         self.assertEqual(4, len({r[3] for r in rows}))
-        # Städningen 2026-10-18: 256 medel (champion), 256 säker (dold), 512 medel.
-        self.assertEqual(3, len(pool_system_ledger.benchmarks_for("stryktipset")))
+        # Städningen 2026-10-18 + payout-v2-utmanare (2026-12-01):
+        # 256 medel (champion), 256 säker (dold), 512 medel, payout-v2 256 & 512.
+        self.assertEqual(5, len(pool_system_ledger.benchmarks_for("stryktipset")))
         self.assertEqual((), pool_system_ledger.research_configs_for(
             "stryktipset", draw.draw_number - 1))
 
@@ -612,10 +613,12 @@ class SystemLedgerTests(unittest.TestCase):
         # Taket filtrerar fortfarande generationens definition: en b1024-nyckel
         # kan aldrig bli en Topptipset-frysning även om den återinfördes.
         self.assertIn(1024.0, {b["budget"] for b in pool_system_ledger.BENCHMARKS})
-        # Efter städningen 2026-10-18 delar alla spel samma tre nycklar.
+        # Efter städningen 2026-10-18 + payout-v2-utmanare (2026-12-01) delar
+        # alla spel samma fem nycklar.
         for product in ("stryktipset", "europatipset", "topptipset"):
             self.assertEqual(
-                ["dr1-b256-saker", "dr1-b256-medel", "dr1-b512-medel"],
+                ["dr1-b256-saker", "dr1-b256-medel", "dr1-b512-medel",
+                 "payout-v2-b256-medel", "payout-v2-b512-medel"],
                 [b["key"] for b in pool_system_ledger.benchmarks_for(product)])
         # Championen måste överleva taket i ALLA produkter, annars har
         # rapporten ingen baslinje att jämföra mot.

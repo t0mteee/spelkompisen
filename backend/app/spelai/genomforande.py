@@ -54,7 +54,7 @@ from .roller import AGENT_DATA, CLAUDE_BIN, HOME, _doda, _json_ur
 from .tillstand import iso, utc
 
 START = "2026-10-14T23:00:00Z"
-FORSLAG_START = "2026-11-15T00:00:00Z"
+FORSLAG_START = "2026-12-01T07:00:00Z"
 FORSLAG_VANTAN = dt.timedelta(hours=24)
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AGENT_REPO = HOME / "spel-ai-kompisen"

@@ -24,7 +24,7 @@ from difflib import SequenceMatcher
 from typing import Optional
 
 from . import oddset_data
-from .analysis import _power_probs
+from .analysis import _power_probs, power_probs_v2
 from .storage import Storage
 
 DC_RHO_CLUB = -0.01     # REFITTAD i Etapp 5-backtesten (2026-07-12): grid-minimum
@@ -32,9 +32,11 @@ DC_RHO_CLUB = -0.01     # REFITTAD i Etapp 5-backtesten (2026-07-12): grid-minim
                         # överkorrigerar här precis som för landslag (vm: −0.04)
 MAX_GOALS = 12
 XG_WEIGHT = 0.65        # effektiva mål = 0.65·xG + 0.35·mål (när xG finns)
-DECAY_DAYS = 240.0      # vikt = exp(-ålder/240 d) — e-folding 240 d, dvs
-                        # HALVERINGSTID ≈ 166 d (beteendet behållet vid
-                        # granskningen 2026-07-13; bara benämningen var fel)
+XG_CAP = 3.8            # klipp extrema utskåpningar/röda-kort-xG i fitten
+DECAY_DAYS = 240.0      # vikt = exp(-ålder/240 d)
+SEASON_BREAK_DAYS = 180 # matcher äldre än en säsong dämpas extra (trupp/tränarbyten)
+SEASON_BREAK_FACTOR = 0.65
+MAP_PRIOR_WEIGHT = 2.0  # Bayesiansk Gamma-Poisson-krympning (sampelstorleksberoende)
 FIT_ITER = 80
 MODEL_EDGE_SHOW = 0.05  # amber-pill först vid ≥5 % (högre ribba än sharp — okalibrerad)
 MIN_MATCHES = 8         # lag med färre viktade matcher får Elo-prior (M2) i stället
@@ -167,6 +169,19 @@ def temper(matrix: list[list[float]], t: float) -> list[list[float]]:
     return [[c / s for c in row] for row in m]
 
 
+def temper_1x2(probs: dict[str, float], t: float) -> dict[str, float]:
+    """Temperaturkalibrering av BARA marginaliserad 1X2-vektor (p^(1/T)).
+
+    Att temperera hela 13×13-matrisen blåser upp de ~100 sällsynta svanscellerna
+    och snedvrider totala mål och AH/ÖU. Målmatrisen hålls därför orörd för
+    AH/ÖU medan 1X2 kalibreras separat."""
+    if abs(t - 1.0) < 1e-6:
+        return probs
+    scaled = {k: max(v, 1e-12) ** (1.0 / t) for k, v in probs.items()}
+    s = sum(scaled.values()) or 1.0
+    return {k: v / s for k, v in scaled.items()}
+
+
 def matrix_1x2(m: list[list[float]]) -> dict[str, float]:
     p1 = sum(m[i][j] for i in range(len(m)) for j in range(len(m)) if i > j)
     p2 = sum(m[i][j] for i in range(len(m)) for j in range(len(m)) if i < j)
@@ -176,12 +191,14 @@ def matrix_1x2(m: list[list[float]]) -> dict[str, float]:
 # --- styrkefit -------------------------------------------------------------------
 
 def fit_league(results: list[dict], now: Optional[dt.date] = None,
-               iters: int = FIT_ITER) -> Optional[dict]:
-    """Iterativ Poisson-fit: λ_hemma = base_liga·hf_liga·att_h·def_a,
-    λ_borta = base_liga·att_a·def_h. Lagstyrkor (att/def) är GEMENSAMMA över
-    alla ligor i indata (cross-liga-fit: upp-/nedflyttare länkar populationerna
-    mellan säsonger); base och hemmafördel skattas PER liga (rad-nyckeln
-    'league', '' om saknas). Returnerar {'teams', 'home_adv': {lg}, 'base': {lg}}."""
+               iters: int = FIT_ITER,
+               elo_priors: Optional[dict[str, tuple[float, float]]] = None) -> Optional[dict]:
+    """MAP-regulariserad Poisson-fit: λ_hemma = base_liga·hf_liga·att_h·def_a,
+    λ_borta = base_liga·att_a·def_h.
+
+    Ersätter sampeloberoende `**= 0.98`-krympning med Bayesiansk Gamma-Poisson-
+    prior (`MAP_PRIOR_WEIGHT`, centrerad på `elo_priors` om tillgänglig annars
+    1,0), säsongsbrottsdämpning och xG-klippning vid extrema utskåpningar."""
     now = now or dt.date.today()
     rows = []
     for r in results:
@@ -192,23 +209,29 @@ def fit_league(results: list[dict], now: Optional[dt.date] = None,
         if age < 0:
             continue
         w = math.exp(-age / DECAY_DAYS)
+        if age > SEASON_BREAK_DAYS:
+            w *= SEASON_BREAK_FACTOR
         eh = (XG_WEIGHT * r["xg_h"] + (1 - XG_WEIGHT) * r["hg"]
               if r.get("xg_h") is not None else float(r["hg"]))
         ea = (XG_WEIGHT * r["xg_a"] + (1 - XG_WEIGHT) * r["ag"]
               if r.get("xg_a") is not None else float(r["ag"]))
+        eh = min(eh, XG_CAP)
+        ea = min(ea, XG_CAP)
         rows.append((r["home"], r["away"], eh, ea, w, r.get("league") or ""))
     if len(rows) < 40:
         return None
 
     teams = sorted({t for h, a, *_ in rows for t in (h, a)})
     leagues = sorted({lg for *_, lg in rows})
-    att = {t: 1.0 for t in teams}
-    dfn = {t: 1.0 for t in teams}
+    priors = elo_priors or {}
+    att = {t: (priors[t][0] if t in priors else 1.0) for t in teams}
+    dfn = {t: (priors[t][1] if t in priors else 1.0) for t in teams}
     base, home_adv = {}, {}
     for lg in leagues:
         lw = sum(w for *_, w, l in rows if l == lg) or 1e-9
         base[lg] = sum((eh + ea) * w for _, _, eh, ea, w, l in rows if l == lg) / (2 * lw)
         home_adv[lg] = 1.25
+    prior_w = MAP_PRIOR_WEIGHT
     for _ in range(iters):
         exp_h = {t: 1e-9 for t in teams}
         exp_a = {t: 1e-9 for t in teams}
@@ -232,18 +255,20 @@ def fit_league(results: list[dict], now: Optional[dt.date] = None,
             th_exp[lg] += w * lh; th_obs[lg] += w * eh
             tt_exp[lg] += w * (lh + la); tt_obs[lg] += w * (eh + ea)
         for t in teams:
-            att[t] *= ((obs_h[t] + obs_a[t]) / (exp_h[t] + exp_a[t])) ** 0.5
-            dfn[t] *= ((obs_dh[t] + obs_da[t]) / (exp_dh[t] + exp_da[t])) ** 0.5
+            p_att, p_def = priors.get(t, (1.0, 1.0))
+            # Gamma-Poisson MAP: prior-vikt `prior_w` väger tungt för tunna lag
+            # och försvinner naturligt när laget samlat många matcher.
+            num_att = obs_h[t] + obs_a[t] + prior_w * p_att
+            den_att = exp_h[t] + exp_a[t] + prior_w
+            num_def = obs_dh[t] + obs_da[t] + prior_w * p_def
+            den_def = exp_dh[t] + exp_da[t] + prior_w
+            att[t] *= (num_att / den_att) ** 0.5
+            dfn[t] *= (num_def / den_def) ** 0.5
         m_att = sum(att.values()) / len(teams)
         m_dfn = sum(dfn.values()) / len(teams)
         for t in teams:
             att[t] /= m_att
             dfn[t] /= m_dfn
-            # mjuk ridge mot 1: i en pool där en liga är svagt kopplad (OBOS-lag
-            # möter bara varandra) är skalan oidentifierbar längs (att·c, def·c,
-            # base/c²) — utan dämpning driver base iväg (observerat: 28.9).
-            att[t] **= 0.98
-            dfn[t] **= 0.98
         for lg in leagues:
             base[lg] *= m_att * m_dfn * (tt_obs[lg] / tt_exp[lg]) ** 0.25
             home_adv[lg] *= (th_obs[lg] / th_exp[lg]) ** 0.5
@@ -625,11 +650,22 @@ FIT_POOLS = {"allsvenskan": ("allsvenskan", "superettan"),
 # Prognos-relevanta parametrar — grunden för modellens signal_version-finger-
 # avtryck (granskningspunkt 5): ändras någon av dessa (eller T-kalibreringen/
 # relevant dataversion) byts version och facitet delas. Docs/UI gör det INTE.
-MODEL_PARAMS = {
+LEGACY_MODEL_PARAMS = {
     "algo": "poisson-iterativ + dc-tau i prediktion",
     "rho": DC_RHO_CLUB, "xg_w": XG_WEIGHT, "decay_d": DECAY_DAYS,
     "iters": FIT_ITER, "min_m": MIN_MATCHES, "elo_k": ELO_K, "ridge": 0.98,
     "anchor": "settlement-aware-tempered-v2",
+    "result_merge_v": oddset_data.MODEL_DATA_VERSION,
+    "pools": sorted(f"{k}:{'+'.join(v)}" for k, v in FIT_POOLS.items()),
+}
+
+MODEL_PARAMS = {
+    "algo": "poisson-map-prior + dc-tau i prediktion",
+    "rho": DC_RHO_CLUB, "xg_w": XG_WEIGHT, "xg_cap": XG_CAP,
+    "decay_d": DECAY_DAYS, "season_break_d": SEASON_BREAK_DAYS,
+    "season_break_f": SEASON_BREAK_FACTOR, "map_prior_w": MAP_PRIOR_WEIGHT,
+    "iters": FIT_ITER, "min_m": MIN_MATCHES, "elo_k": ELO_K,
+    "anchor": "settlement-aware-1x2-temper-v3",
     "result_merge_v": oddset_data.MODEL_DATA_VERSION,
     "pools": sorted(f"{k}:{'+'.join(v)}" for k, v in FIT_POOLS.items()),
 }
@@ -702,16 +738,22 @@ def attach_model(store: Storage, matches: list[dict],
         mu_h, mu_a = mus
         anchored = False
         cal_t = _cal(lg).get("t") or 1.0
-        pin_ou = ((m.get("odds") or {}).get("pinnacle") or {}).get("ou")
-        if pin_ou and pin_ou.get("fresh") and pin_ou.get("O") and pin_ou.get("U"):
-            inv = {"O": 1 / pin_ou["O"], "U": 1 / pin_ou["U"]}
-            p_over = _power_probs(inv)["O"]
+        # Total-ankring mot aktivt Ö/U-ankare (Smarkets i anchor-v2, Pinnacle reserv).
+        anchor_ou = None
+        for src in ("smarkets", "pinnacle"):
+            cand = ((m.get("odds") or {}).get(src) or {}).get("ou")
+            if cand and cand.get("fresh") and cand.get("O") and cand.get("U"):
+                anchor_ou = cand
+                break
+        if anchor_ou:
+            inv = {"O": 1 / anchor_ou["O"], "U": 1 / anchor_ou["U"]}
+            p_over = power_probs_v2(inv)["O"]
             mu_h, mu_a = _anchor_total(
-                mu_h, mu_a, pin_ou["line"], p_over, temperature=cal_t)
+                mu_h, mu_a, anchor_ou["line"], p_over, temperature=1.0)
             anchored = True
         matrix = dc_matrix(mu_h, mu_a)
-        matrix = temper(matrix, cal_t)
-        probs = matrix_1x2(matrix)
+        # Temperera bara marginaliserad 1X2 så att AH/ÖU-matrisen inte blåses upp.
+        probs = temper_1x2(matrix_1x2(matrix), cal_t)
         svs_all = (m.get("odds") or {}).get("svenskaspel") or {}
         svs = svs_all.get("1x2") or {}
         edges = {}

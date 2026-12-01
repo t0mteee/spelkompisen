@@ -34,10 +34,56 @@ export const ODDSET_HIDDEN_KEY = 'svs_oddset_hidden'
 const REFERENCE_SOURCES = [
   ['smarkets', 'Sm', 'Smarkets (börs, referens)', 'Smarkets'],
   ['sbobet', 'SBO', 'SBOBET (asiatisk bok, referens — spelas inte från Sverige)', 'SBOBET'],
-  ['betfair_ex', 'BFX', 'Betfair Exchange (börs, referens via Betexplorer — mäts, aldrig ankare)', 'Betfair Exchange'],
-  ['betinasia', 'BIA', 'BetInAsia (mäklare, referens via Betexplorer — mäts, aldrig ankare)', 'BetInAsia'],
+  ['betfair_ex', 'BFX', 'Betfair Exchange (börs, referens via Betexplorer — konsensus/mätning)', 'Betfair Exchange'],
+  ['betinasia', 'BIA', 'BetInAsia (mäklare, referens via Betexplorer — passiv)', 'BetInAsia'],
   ['bet365', '365', 'bet365 (mjuk bok, referens via Betexplorer — aldrig ankare)', 'bet365'],
 ]
+const PASSIVE_REF_SOURCES = new Set(['betfair_ex', 'betinasia', 'bet365'])
+
+const oddsetPct = (value) => value == null ? '–' : (value * 100).toFixed(1)
+const oddsetPp = (value) => value == null ? '–' : `${value > 0 ? '+' : ''}${value.toFixed(1)}`
+
+function DetailChart({ label, series }) {
+  const all = series.flatMap((s) => s.pts || [])
+  if (all.length < 2) return null
+  const ts = all.map((p) => new Date(p.t).getTime())
+  const os = all.map((p) => p.o)
+  const t0 = Math.min(...ts), t1 = Math.max(...ts)
+  const o0 = Math.min(...os), o1 = Math.max(...os)
+  const W = 250, H = 64, PAD = 5
+  const X = (t) => t1 === t0 ? W / 2 : PAD + (t - t0) / (t1 - t0) * (W - 2 * PAD)
+  const Y = (o) => o1 === o0 ? H / 2 : H - PAD - (o - o0) / (o1 - o0) * (H - 2 * PAD)
+  return (
+    <div className="dchart">
+      <div className="hint">{label} <span className="drange">{o0.toFixed(2)}–{o1.toFixed(2)}</span></div>
+      <svg className="detail-chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Oddsrörelse för ${label}`}>
+        {series.map((s, i) => (s.pts?.length > 1
+          ? <polyline key={i} fill="none" stroke={s.color} strokeWidth="1.5"
+            points={s.pts.map((p) => `${X(new Date(p.t).getTime()).toFixed(1)},${Y(p.o).toFixed(1)}`).join(' ')} />
+          : null))}
+      </svg>
+    </div>
+  )
+}
+
+function ModelCompare({ cmp, sign, label = '' }) {
+  if (!cmp?.model?.[sign]) return null
+  const title = [
+    `Sannolikheter på samma marknad${cmp.line != null ? ` och lina ${cmp.line}` : ''}, marginalrensade för Ankare/SvS.`,
+    `Modell ${oddsetPct(cmp.model?.[sign])} %`,
+    `Ankare ${oddsetPct(cmp.sharp?.[sign])} %${cmp.sharp_source === 'pinnacle_alt' ? ' (exakt alt-lina)' : ''}`,
+    `SvS ${oddsetPct(cmp.svs?.[sign])} %`,
+    cmp.sharp_note, cmp.svs_note,
+  ].filter(Boolean).join('\n')
+  return (
+    <span className="modelcompare" title={title}>
+      <span>{label ? `${label} ` : ''}M {oddsetPct(cmp.model?.[sign])}</span>
+      <span>P {oddsetPct(cmp.sharp?.[sign])}</span>
+      <span>SvS {oddsetPct(cmp.svs?.[sign])} %</span>
+      <small>ΔP {oddsetPp(cmp.model_vs_sharp_pp?.[sign])} · ΔSvS {oddsetPp(cmp.model_vs_svs_pp?.[sign])} pp</small>
+    </span>
+  )
+}
 export function OddsetLegend() {
   const [open, setOpen] = useStoredBool('svs_ui_oddset_legend')
   return (
@@ -343,6 +389,7 @@ export function OddsetView({ focus = null } = {}) {
   const [showSources, setShowSources] = useStoredBool('svs_ui_oddset_sources')
   const [showAllModel, setShowAllModel] = useStoredBool('svs_ui_oddset_model_list')
   const [showBooks, setShowBooks] = useStoredBool('svs_ui_oddset_books')
+  const [showRefs, setShowRefs] = useStoredBool('svs_ui_oddset_refs')
   const [showAllMatches, setShowAllMatches] = useState(false)
   const [expanded, setExpanded] = useState(null)
   // 📒 Rek-historiken för EN öppnad matchdetalj: { id, rows } | { id, error }
@@ -381,8 +428,11 @@ export function OddsetView({ focus = null } = {}) {
   // oddsvyn — utan rank visas matchraden precis som förut.
   const [powerRank, setPowerRank] = useState(null)
   useEffect(() => {
-    fetch(`/api/oddset/powerrank?league=all&_t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json()).then(setPowerRank).catch(() => setPowerRank(null))
+    const controller = new AbortController()
+    fetch(`/api/oddset/powerrank?league=all&_t=${Date.now()}`, { cache: 'no-store', signal: controller.signal })
+      .then((r) => r.json()).then(setPowerRank)
+      .catch((e) => { if (e?.name !== 'AbortError') setPowerRank(null) })
+    return () => controller.abort()
   }, [])
   const [oddsetTab, setOddsetTab] = useState(() => {
     const focusTab = { varde: 'varde', radar: 'rorelser' }[focus]
@@ -467,10 +517,22 @@ export function OddsetView({ focus = null } = {}) {
     return () => { loadSeq.current += 1 }
   }, [])
   useEffect(() => {
-    const poll = () => fetch(`/api/oddset/live-radar?_t=${Date.now()}`, { cache: 'no-store' })
-      .then((r) => r.json()).then(setLiveRadar).catch(() => {})
+    let controller = null
+    const poll = () => {
+      if (document.hidden) return
+      controller?.abort()
+      controller = new AbortController()
+      fetch(`/api/oddset/live-radar?_t=${Date.now()}`, { cache: 'no-store', signal: controller.signal })
+        .then((r) => r.json()).then(setLiveRadar).catch(() => {})
+    }
     const id = setInterval(poll, 60_000)
-    return () => clearInterval(id)
+    const onVisible = () => { if (!document.hidden) poll() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      controller?.abort()
+    }
   }, [])
 
   // Djuplänkar från v3-dashboarden: landa på rätt sektion och öppna den
@@ -603,28 +665,6 @@ export function OddsetView({ focus = null } = {}) {
         : `Priset bekräftades senast ${timeAgo(market.last_seen_at)} och är för gammalt för värdesignaler/facit.`
     return <span className={`priceage ${market.fresh ? '' : 'stale'}`} title={title}>· {label}</span>
   }
-  const DetailChart = ({ label, series }) => {
-    const all = series.flatMap((s) => s.pts || [])
-    if (all.length < 2) return null
-    const ts = all.map((p) => new Date(p.t).getTime())
-    const os = all.map((p) => p.o)
-    const t0 = Math.min(...ts), t1 = Math.max(...ts)
-    const o0 = Math.min(...os), o1 = Math.max(...os)
-    const W = 250, H = 64, PAD = 5
-    const X = (t) => t1 === t0 ? W / 2 : PAD + (t - t0) / (t1 - t0) * (W - 2 * PAD)
-    const Y = (o) => o1 === o0 ? H / 2 : H - PAD - (o - o0) / (o1 - o0) * (H - 2 * PAD)
-    return (
-      <div className="dchart">
-        <div className="hint">{label} <span className="drange">{o0.toFixed(2)}–{o1.toFixed(2)}</span></div>
-        <svg className="detail-chart-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Oddsrörelse för ${label}`}>
-          {series.map((s, i) => (s.pts?.length > 1
-            ? <polyline key={i} fill="none" stroke={s.color} strokeWidth="1.5"
-              points={s.pts.map((p) => `${X(new Date(p.t).getTime()).toFixed(1)},${Y(p.o).toFixed(1)}`).join(' ')} />
-            : null))}
-        </svg>
-      </div>
-    )
-  }
 
   // mini-graf över sharp-seriens väg (röd = oddset ner = sannolikheten upp)
 
@@ -672,26 +712,9 @@ export function OddsetView({ focus = null } = {}) {
       title={`Sharp-steam (devigad Smarkets-sannolikhet):\n${parts.join('\n')}\nPositivt = tecknet kortas — kolla om SvS hängt med`}>🔥</span>
   }
 
-  const pct = (value) => value == null ? '–' : (value * 100).toFixed(1)
-  const pp = (value) => value == null ? '–' : `${value > 0 ? '+' : ''}${value.toFixed(1)}`
-  const ModelCompare = ({ cmp, sign, label = '' }) => {
-    if (!cmp?.model?.[sign]) return null
-    const title = [
-      `Sannolikheter på samma marknad${cmp.line != null ? ` och lina ${cmp.line}` : ''}, marginalrensade för P/SvS.`,
-      `Modell ${pct(cmp.model?.[sign])} %`,
-      `Pinnacle ${pct(cmp.sharp?.[sign])} %${cmp.sharp_source === 'pinnacle_alt' ? ' (exakt alt-lina)' : ''}`,
-      `SvS ${pct(cmp.svs?.[sign])} %`,
-      cmp.sharp_note, cmp.svs_note,
-    ].filter(Boolean).join('\n')
-    return (
-      <span className="modelcompare" title={title}>
-        <span>{label ? `${label} ` : ''}M {pct(cmp.model?.[sign])}</span>
-        <span>P {pct(cmp.sharp?.[sign])}</span>
-        <span>SvS {pct(cmp.svs?.[sign])} %</span>
-        <small>ΔP {pp(cmp.model_vs_sharp_pp?.[sign])} · ΔSvS {pp(cmp.model_vs_svs_pp?.[sign])} pp</small>
-      </span>
-    )
-  }
+  const visibleRefSources = showRefs
+    ? REFERENCE_SOURCES
+    : REFERENCE_SOURCES.filter(([src]) => !PASSIVE_REF_SOURCES.has(src))
 
   const cell1x2 = (m, sign) => {
     const svs = m.odds?.svenskaspel?.['1x2']
@@ -714,7 +737,7 @@ export function OddsetView({ focus = null } = {}) {
             P{pin.derived ? '~' : ''} {pin[sign].toFixed(2)}{arrow(mvP)}{priceStamp(pin)}
           </div>
         )}
-        {REFERENCE_SOURCES.map(([src, tag, label, name]) => {
+        {visibleRefSources.map(([src, tag, label, name]) => {
           // Referenspriser (2026-11-06): börsen Smarkets och asiatiska SBOBET.
           // Visas som Pinnacle, värderas aldrig som bok (ANCHOR_SOURCES).
           const ro = m.odds?.[src]?.['1x2']
@@ -780,7 +803,7 @@ export function OddsetView({ focus = null } = {}) {
           {edgePill(v1?.book === 'svenskaspel' ? v1 : null)
             || edgePill(v2?.book === 'svenskaspel' ? v2 : null)}
         </div>
-        {REFERENCE_SOURCES.map(([src, tag, label, name]) => {
+        {visibleRefSources.map(([src, tag, label, name]) => {
           const ro = m.odds?.[src]?.[market]
           if (!ro?.[k1] || !ro?.[k2]) return null
           const mvR1 = m.movement?.[src]?.[market]?.[k1]
@@ -1089,7 +1112,6 @@ export function OddsetView({ focus = null } = {}) {
           ? `${stage} — klockan står stilla; ${minute ?? 45} spelade minuter`
           : minute != null ? `Minut från ${minuteSource}`
             : stageName ? `${stageName} — stadieklockan saknas i den här hämtningen`
-              : stageName ? `${stageName} — stadieklockan saknas i den här hämtningen`
             : 'Matchen pågår; stadiet är inte rapporterat i den här hämtningen'}>
           {stage || (minute != null ? `${minute}′` : stageName || 'LIVE')}</td>
         <td title={`Hemmamål från ${homeScoreSource} · bortamål från ${awayScoreSource}`}>
@@ -1125,7 +1147,6 @@ export function OddsetView({ focus = null } = {}) {
           <span className="live-minute" title={stage
             ? `${stage} — klockan står stilla; ${minute ?? 45} spelade minuter`
             : minute != null ? `Minut från ${minuteSource}`
-              : stageName ? `${stageName} — stadieklockan saknas i den här hämtningen`
               : stageName ? `${stageName} — stadieklockan saknas i den här hämtningen`
             : 'Matchen pågår; stadiet är inte rapporterat i den här hämtningen'}>
             {stage || (minute != null ? `${minute}′` : stageName || 'LIVE')}</span>
@@ -1486,8 +1507,12 @@ export function OddsetView({ focus = null } = {}) {
             Datakällor {sourceHealth.filter((h) => h.ok).length}/{sourceHealth.length}
           </button>
           <button className={`${showBooks ? 'lg on' : 'lg'} toolsmore`} onClick={() => setShowBooks(!showBooks)}
-            aria-pressed={showBooks} title="Visa eller dölj spelbara sidoböcker (Expekt). Smarkets visas alltid som sharp-ankare.">
+            aria-pressed={showBooks} title="Visa eller dölj spelbara sidoböcker (Expekt). Smarkets och SBOBET visas alltid som ankare.">
             {showBooks ? '− Färre odds' : '+ Fler odds'}
+          </button>
+          <button className={`${showRefs ? 'lg on' : 'lg'} toolsmore`} onClick={() => setShowRefs(!showRefs)}
+            aria-pressed={showRefs} title="Visa eller dölj passiva Betexplorer-referenser (BFX, BIA, bet365) i tabellcellerna.">
+            {showRefs ? '− Referenser' : '+ Referenser'}
           </button>
           <span className="hint odds-fetched">
             {data.last_run ? `hämtat ${new Date(data.last_run).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}` : 'inga odds ännu'}

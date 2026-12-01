@@ -29,11 +29,18 @@ export function LabbV3() {
 
   useEffect(() => {
     // engångsläsning — mätserierna rör sig på varv-/veckoskala, ingen poll
-    get('/api/oddset/clv').then(setClv).catch((e) => { setClv(null); setErr(String(e)) })
-    get('/api/oddset/predictions').then(setLedger).catch(() => setLedger(null))
-    get('/api/oddset/radar-facit').then(setRadar).catch((e) => {
-      setRadar(null); setRadarErr(String(e))
+    const controller = new AbortController()
+    const opt = { signal: controller.signal }
+    get('/api/oddset/clv', opt).then(setClv).catch((e) => {
+      if (e?.name !== 'AbortError') { setClv(null); setErr(String(e)) }
     })
+    get('/api/oddset/predictions', opt).then(setLedger).catch((e) => {
+      if (e?.name !== 'AbortError') setLedger(null)
+    })
+    get('/api/oddset/radar-facit', opt).then(setRadar).catch((e) => {
+      if (e?.name !== 'AbortError') { setRadar(null); setRadarErr(String(e)) }
+    })
+    return () => controller.abort()
   }, [])
 
   const evPct = (v) => v == null ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)} %`

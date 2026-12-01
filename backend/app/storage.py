@@ -2042,6 +2042,54 @@ class Storage:
             n += 1
         return n
 
+    def anchor_v2_latest(self, match_ids: list[str]) -> dict[str, dict]:
+        """Senaste anchor-v2-underlag per match: Smarkets 1X2-bokdjup + SBOBET AH-linor."""
+        if not match_ids:
+            return {}
+        ph = ",".join("?" for _ in match_ids)
+        rows = self.conn.execute(
+            f"SELECT q.match_id, q.source, q.market, q.line, q.sign, "
+            f"q.bid, q.offer, q.bid_qty, q.offer_qty, q.odds, q.max_bet, "
+            f"q.observed_at, q.last_seen_at "
+            f"FROM oddset_anchor_v2_quote q "
+            f"JOIN (SELECT match_id, source, market, line, sign, MAX(id) AS max_id "
+            f"      FROM oddset_anchor_v2_quote WHERE match_id IN ({ph}) "
+            f"      GROUP BY match_id, source, market, line, sign) latest "
+            f"ON q.id = latest.max_id",
+            match_ids).fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            m = out.setdefault(r["match_id"], {})
+            if r["source"] == "smarkets" and r["market"] == "1x2":
+                m.setdefault("smarkets_1x2", {})[r["sign"]] = {
+                    "bid": r["bid"], "offer": r["offer"],
+                    "bid_qty": r["bid_qty"], "offer_qty": r["offer_qty"],
+                    "observed_at": r["observed_at"], "last_seen_at": r["last_seen_at"],
+                }
+            elif r["source"] == "sbobet" and r["market"] == "ah" and r["line"] is not None:
+                lk = self._line_key(r["line"])
+                slot = m.setdefault("sbobet_ah", {}).setdefault(
+                    lk, {"line": r["line"], "last_seen_at": r["last_seen_at"],
+                         "max_bet": r["max_bet"]})
+                slot[r["sign"]] = r["odds"]
+                if r["last_seen_at"] and (not slot.get("last_seen_at")
+                                          or r["last_seen_at"] < slot["last_seen_at"]):
+                    slot["last_seen_at"] = r["last_seen_at"]
+                if r["max_bet"] is not None and (slot.get("max_bet") is None
+                                                 or r["max_bet"] < slot["max_bet"]):
+                    slot["max_bet"] = r["max_bet"]
+        return out
+
+    def anchor_v2_sbobet_ah_before(self, match_id: str, before_iso: str) -> list[dict]:
+        """SBOBET AH-altlinor ur oddset_anchor_v2_quote observerade före `before_iso`."""
+        rows = self.conn.execute(
+            "SELECT line, sign, odds, max_bet, observed_at, last_seen_at "
+            "FROM oddset_anchor_v2_quote "
+            "WHERE match_id=? AND source='sbobet' AND market='ah' "
+            "AND observed_at <= ? ORDER BY id ASC",
+            (match_id, before_iso)).fetchall()
+        return [dict(r) for r in rows]
+
     def oddset_save_sharp_alt(self, match_id: str, market: str,
                               pairs: list[dict], at: str) -> int:
         """Sharpens ALLA linjer för en parmarknad efter ett LYCKAT svar.

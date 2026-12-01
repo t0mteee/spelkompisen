@@ -285,12 +285,15 @@ export function Big9View() {
   const [err, setErr] = useState(null)
   const [loading, setLoading] = useState(true)
   const sequence = useRef(0)
+  const buildSeq = useRef(0)
 
   // Omgången laddas från listans svar och från väljaren (aldrig i en effect).
   // Löpnumret gör att ett sent svar för en tidigare vald omgång kastas.
   const loadRound = (nextKey) => {
     setKey(nextKey)
     const id = ++sequence.current
+    buildSeq.current += 1
+    setBuilding(false)
     setErr(null); setRound(null); setSystem(null); setCoupon([])
     if (!nextKey) { setLoading(false); return }
     setLoading(true)
@@ -339,18 +342,19 @@ export function Big9View() {
   }
 
   const build = async () => {
-    if (!round || building) return
+    if (!round) return
     const id = sequence.current
+    const bid = ++buildSeq.current
     setBuilding(true); setErr(null)
     try {
       const built = await getDetail(
         `/api/big9/system?product=${round.product}&serial=${round.serial}&budget=${budget}&strategy=${encodeURIComponent(strategy)}`,
         'Big 9-bygget')
-      if (id === sequence.current) setSystem(built)
+      if (id === sequence.current && bid === buildSeq.current) setSystem(built)
     } catch (e) {
-      if (id === sequence.current) setErr(String(e.message || e))
+      if (id === sequence.current && bid === buildSeq.current) setErr(String(e.message || e))
     } finally {
-      setBuilding(false)
+      if (bid === buildSeq.current) setBuilding(false)
     }
   }
 
@@ -407,12 +411,6 @@ export function Big9View() {
             <MatchTable round={round} />
           </section>
 
-          {round.open && !round.wildcard && coupon.length === round.matches.length && (
-            <div ref={ownRef}>
-              <OwnCoupon round={round} coupon={coupon} setCoupon={setCoupon} system={system} />
-            </div>
-          )}
-
           <section className="buildbar">
             <h2>Bygg Big 9-system</h2>
             {round.open ? (
@@ -424,13 +422,13 @@ export function Big9View() {
                   {strategies.map((s) => (
                     <label key={s} className={strategy === s ? 'active' : ''} title={strategyNotes[s]}>
                       <input type="radio" name="big9strategy" checked={strategy === s}
-                        onChange={() => { setStrategy(s); setSystem(null) }} />{s}
+                        onChange={() => { buildSeq.current += 1; setBuilding(false); setStrategy(s); setSystem(null) }} />{s}
                       {s === HIGH_EV && <small className="big9-strat-note">{strategyNotes[s]}</small>}
                     </label>
                   ))}
                   <label className="budget">
                     Budget{' '}
-                    <select value={budget} onChange={(e) => { setBudget(Number(e.target.value)); setSystem(null) }}>
+                    <select value={budget} onChange={(e) => { buildSeq.current += 1; setBuilding(false); setBudget(Number(e.target.value)); setSystem(null) }}>
                       {budgets.map((b) => <option key={b} value={b}>{b} kr ({b * 2} rader)</option>)}
                     </select>
                   </label>
@@ -448,6 +446,12 @@ export function Big9View() {
               </>
             ) : <p className="big9-hint">Omgången är stängd ({round.status}) — byggaren gäller bara öppna omgångar.</p>}
           </section>
+
+          {round.open && !round.wildcard && coupon.length === round.matches.length && (
+            <div ref={ownRef}>
+              <OwnCoupon round={round} coupon={coupon} setCoupon={setCoupon} system={system} />
+            </div>
+          )}
         </>
       )}
     </div>

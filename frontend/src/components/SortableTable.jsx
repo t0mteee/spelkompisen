@@ -72,12 +72,24 @@ export function SortableTable({
       </div>
       <div className={`${wrapperClassName}${renderCard ? ' desktop-only' : ''}`}>
         <table className={`sorttable ${className || ''}`}>
-          <thead><tr>{columns.map((c) => (
-            <th key={c.key} title={c.title}
-              className={c.sortable === false ? '' : 'sortable'}
-              onClick={c.sortable === false ? undefined : () => toggle(c.key)}>
-              {c.label}{sort?.key === c.key ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : ''}
-            </th>))}
+          <thead><tr>{columns.map((c) => {
+            const isSortable = c.sortable !== false
+            const ariaSort = !isSortable ? undefined
+              : sort?.key === c.key ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'
+            return (
+              <th key={c.key} title={c.title}
+                className={isSortable ? 'sortable' : ''}
+                tabIndex={isSortable ? 0 : undefined}
+                role={isSortable ? 'button' : undefined}
+                aria-sort={ariaSort}
+                onClick={isSortable ? () => toggle(c.key) : undefined}
+                onKeyDown={isSortable ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(c.key) }
+                } : undefined}>
+                {c.label}{sort?.key === c.key ? (sort.dir === 'desc' ? ' ▼' : ' ▲') : ''}
+              </th>
+            )
+          })}
           </tr></thead>
           <tbody>{sorted.map(renderRow)}</tbody>
         </table>

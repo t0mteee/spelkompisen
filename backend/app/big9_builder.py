@@ -135,14 +135,25 @@ def _solve_mu(p_over: float, limit: float) -> float:
     return (lo + hi) / 2
 
 
-def _grid(lh: float, la: float) -> list[list[float]]:
+BIG9_DC_RHO = -0.08
+
+
+def _grid(lh: float, la: float, rho: float = 0.0) -> list[list[float]]:
     ph, pa = _poisson(lh), _poisson(la)
-    return [[a * b for b in pa] for a in ph]
+    grid = [[a * b for b in pa] for a in ph]
+    if abs(rho) > 1e-9:
+        tau = {(0, 0): 1 - lh * la * rho, (0, 1): 1 + lh * rho,
+               (1, 0): 1 + la * rho, (1, 1): 1 - rho}
+        for (h, a), mult in tau.items():
+            grid[h][a] *= max(mult, 0.0)
+        tot = sum(sum(r) for r in grid) or 1.0
+        grid = [[v / tot for v in r] for r in grid]
+    return grid
 
 
-def _cell_table(lh: float, la: float, limit: float) -> dict:
+def _cell_table(lh: float, la: float, limit: float, rho: float = 0.0) -> dict:
     table = {c: 0.0 for c in CELLS}
-    for h, row in enumerate(_grid(lh, la)):
+    for h, row in enumerate(_grid(lh, la, rho=rho)):
         for a, value in enumerate(row):
             sign = "1" if h > a else "X" if h == a else "2"
             goals = "O" if h + a > limit else "U"
@@ -158,8 +169,11 @@ def _devig(odds: list) -> Optional[list[float]]:
     return [probs[str(i)] for i in range(len(odds))]
 
 
-def cell_probabilities(odds: dict, limit: float = 2.5) -> Optional[dict]:
-    """ATG:s odds → sannolikhet per cell, exakt på båda marknaderna."""
+def cell_probabilities(odds: dict, limit: float = 2.5,
+                       *, rho: float = 0.0) -> Optional[dict]:
+    """ATG:s odds → sannolikhet per cell, exakt på båda marknaderna.
+    `rho = 0.0` bevarar standarden byte-identiskt; `rho = BIG9_DC_RHO` (-0,08)
+    lägger in Dixon-Coles lågmålskorrelation före IPF (fixar XU/XO-bias)."""
     if not isinstance(odds, dict):
         return None
     x12 = _devig([odds.get("home"), odds.get("tie"), odds.get("away")])
@@ -172,13 +186,13 @@ def cell_probabilities(odds: dict, limit: float = 2.5) -> Optional[dict]:
     lo, hi = 0.01, 0.99            # hemmalagets andel av målen
     for _ in range(60):
         share = (lo + hi) / 2
-        t = _cell_table(mu * share, mu * (1 - share), limit)
+        t = _cell_table(mu * share, mu * (1 - share), limit, rho=rho)
         diff = (t["1O"] + t["1U"]) - (t["2O"] + t["2U"])
         if diff < p1 - p2:
             lo = share
         else:
             hi = share
-    table = _cell_table(mu * share, mu * (1 - share), limit)
+    table = _cell_table(mu * share, mu * (1 - share), limit, rho=rho)
     targets_sign = {"1": p1, "X": px, "2": p2}
     targets_goal = {"O": p_over, "U": 1.0 - p_over}
     for _ in range(200):            # IPF: rader (1X2) och kolumner (Ö/U)
@@ -194,6 +208,12 @@ def cell_probabilities(odds: dict, limit: float = 2.5) -> Optional[dict]:
                     table[s + goal] *= target / cur
     total = sum(table.values())
     return {c: table[c] / total for c in CELLS}
+
+
+def cell_probabilities_dc(odds: dict, limit: float = 2.5,
+                          rho: float = BIG9_DC_RHO) -> Optional[dict]:
+    """Dixon-Coles-kalibrerade cell-sannolikheter för Big 9 (ny versionerad byggare)."""
+    return cell_probabilities(odds, limit=limit, rho=rho)
 
 
 def folk_distribution(bet_distribution: dict) -> Optional[dict]:

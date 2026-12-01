@@ -31,7 +31,7 @@ function usePoolLive() {
     load()
     const poll = window.setInterval(() => { if (!document.hidden) load() }, POLL_MS)
     // Sekundvisaren i "uppdaterad för X s sedan" utan nytt anrop.
-    const clock = window.setInterval(() => setTick((t) => t + 1), 5000)
+    const clock = window.setInterval(() => { if (!document.hidden) setTick((t) => t + 1) }, 5000)
     const onVisible = () => { if (!document.hidden) load() }
     document.addEventListener('visibilitychange', onVisible)
     return () => {

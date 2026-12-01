@@ -1685,12 +1685,14 @@ def matches_payload(store: Storage, light: bool = False,
     _attach_book_changed(store, latest, ids)
     movement = store.oddset_movement(ids)
     alt = store.oddset_sharp_alt_latest(ids)
+    v2_quotes = store.anchor_v2_latest(ids)
     conflicts = store.oddset_identity_conflicts(ids)
     out = []
     for m in ms:
         row = {**m, "odds": latest.get(m["id"], {}),
                "movement": movement.get(m["id"], {}),
-               "sharp_alt": alt.get(m["id"], {})}
+               "sharp_alt": alt.get(m["id"], {}),
+               "anchor_v2": v2_quotes.get(m["id"], {})}
         # Skuggkällor (Matchbook) når aldrig payloaden: inte värdemotorn
         # (som annars hade räknat dem som bok), inte steam/notiser/ledger,
         # inte UI:t. Serien ligger kvar i DB för det frysta shadow-facitet.
@@ -1717,10 +1719,12 @@ def matches_payload(store: Storage, light: bool = False,
         if not include_research and m.get("research"):
             m.pop("value", None)
     if not light:
+        by_id = {m["id"]: m for m in out}
         try:
             from . import oddset_data
             for mid, ab in oddset_data.get_absences(store, ids).items():
-                next(m for m in out if m["id"] == mid)["absences"] = ab
+                if mid in by_id:
+                    by_id[mid]["absences"] = ab
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -1740,6 +1744,7 @@ def matches_payload(store: Storage, light: bool = False,
         # Alt-linjerna behövs ovan för samma-linje-transparensen, men hela
         # rålagret ska inte blåsa upp API-payloaden.
         m.pop("sharp_alt", None)
+        m.pop("anchor_v2", None)
         if compact_movement:
             for markets in (m.get("movement") or {}).values():
                 for signs in (markets or {}).values():

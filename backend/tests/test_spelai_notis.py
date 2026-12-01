@@ -283,6 +283,34 @@ class RollNotisTests(unittest.TestCase):
                                          topic_name="t")["skickade"])
         self.assertEqual("Agenten: forskningspass klar", self.sent[0][0])
 
+    def test_driftsattning_vacker_inte_pa_natten_och_rutin_buntas(self):
+        import json
+        alt = json.dumps([{"text": "Godkänn", "driftsattning": {"commit": "a" * 40, "steg": ["bygg_app"]}},
+                          {"text": "Avvisa"}])
+        for i in range(3):
+            self.conn.execute(
+                "INSERT INTO spelai_inbox (external_id, typ, kalla, rubrik, varfor, "
+                "alternativ_json, sista_tid, payload_hash, created_at) VALUES "
+                "(?, 'beslut', 'Koordinatorn', ?, 'x', ?, ?, 'h', ?)",
+                (f"drift-{i}", f"Drift {i}", alt,
+                 (NATT + dt.timedelta(days=2)).isoformat(), NATT.isoformat()))
+            self.handelse("genomforande_klar", str(i + 1),
+                          {"status": "genomfort", "rubrik": f"Förslag {i}",
+                           "sammanfattning": "Klart", "inbox_id": i + 1},
+                          NATT, f"genomforande_klar:{i + 1}:1")
+        self.conn.commit()
+        rep_natt = notis.skicka(self.conn, now=NATT, sender=self.sender, topic_name="t")
+        self.assertEqual((0, 6), (rep_natt["skickade"], rep_natt["uppskjutna"]))
+        self.assertEqual([], self.sent)
+        morgon = NATT + dt.timedelta(hours=7)
+        rep_morgon = notis.skicka(self.conn, now=morgon, sender=self.sender, topic_name="t")
+        # 3 driftsättningar → 1 samlad notis, 3 genomföranden → 1 samlad notis
+        self.assertEqual(2, rep_morgon["skickade"])
+        self.assertEqual(2, len(self.sent))
+        # Dedup gäller alla 6 ingående händelser
+        self.assertEqual(0, notis.skicka(self.conn, now=morgon, sender=self.sender,
+                                         topic_name="t")["skickade"])
+
 
 if __name__ == "__main__":
     unittest.main()

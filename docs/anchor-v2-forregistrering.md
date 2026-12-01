@@ -1,8 +1,10 @@
 # anchor-v2 — förregistrering (Spår A, 0 kr/mån)
 
-**Status: förregistrerad 2026-12-01 (nattpasset 2026-11-30, WP-D). INTE aktiv.**
-Värdemotorn kör anchor-v1 (`oddset_value.ANCHOR_BY_MARKET = {1x2: smarkets, ah: sbobet}`)
-oförändrat. Att slå på anchor-v2 är **Samans beslut** och blir en ny `signal_version`.
+**Status: AKTIVERAD 2026-12-01T07:00:00Z (ny `signal_version`, skild kohort från anchor-v1).**
+Förregistrerad under nattpasset 2026-11-30 (WP-D) och aktiverad direkt efter Samans beslut
+2026-12-01: reglerna har noll inlärda parametrar (rena mikrostrukturfixar verifierade mot
+421 matcher i `betexplorer-matning-v1`), så en 8 veckors vänteperiod tillför inget värde
+när `signal_version` ändå isolerar nya flaggor från `anchor-v1`.
 Parametrarna nedan ändras aldrig inne i versionen; en ändring = anchor-v3.
 
 Samans val (2026-11-30): Spår A, inte The Odds API. Ingen bakfyllning av priser.

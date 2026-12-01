@@ -138,7 +138,7 @@ def _rows_from_text(text: str, min_season: int,
 
 
 def run_league(league: str, eval_from: str = EVAL_FROM,
-               fit_iter: int = 40, use_store_xg: bool = False,
+               fit_iter: int = oddset_model.FIT_ITER, use_store_xg: bool = False,
                pool_extra: tuple = ()) -> list[dict]:
     """Prediktioner (mu_h, mu_a, marknadsprobs, stängningsodds, facit) per match.
     use_store_xg: lägg på Sofascore-xG från databasen (efter xgbackfill) så
@@ -189,7 +189,7 @@ def run_league(league: str, eval_from: str = EVAL_FROM,
         for r in rows:
             if r["date"] != d or not r["ps"]:
                 continue
-            mus = oddset_model.predict(fit, r["home"], r["away"], league="")
+            mus = oddset_model.predict(fit, r["home"], r["away"], league=league)
             if not mus:
                 continue
             mkt = _power_probs({s: 1 / o for s, o in zip(SIGNS, r["ps"])})
@@ -211,9 +211,7 @@ def run_league(league: str, eval_from: str = EVAL_FROM,
 def _model_probs(p: dict, rho: float,
                  temperature: float = 1.0) -> dict[str, float]:
     matrix = oddset_model.dc_matrix(p["mu_h"], p["mu_a"], rho)
-    if abs(temperature - 1.0) > 1e-9:
-        matrix = oddset_model.temper(matrix, temperature)
-    return oddset_model.matrix_1x2(matrix)
+    return oddset_model.temper_1x2(oddset_model.matrix_1x2(matrix), temperature)
 
 
 def _logloss(prob_rows: list[tuple[dict, str]]) -> float:

@@ -63,6 +63,7 @@ RADAR_V11_VERSION = "chance-gap-shadow-v11"
 RADAR_V12_VERSION = "chance-gap-shadow-v12"
 RADAR_V13_VERSION = "chance-gap-shadow-v13"
 RADAR_V14_VERSION = "chance-gap-shadow-v14"
+RADAR_V15_VERSION = "chance-gap-shadow-v15"
 
 # Censureringsorsaker (korta tokens, aldrig fritext):
 #   no_clock           ögonblicket saknar matchminut — inget fönster kan definieras
@@ -225,7 +226,7 @@ def _signal_version_at(moment: dict) -> str:
     observerade växlingar. Vid nästa radarversion måste tidslinjen utökas
     explicit — aldrig gissas.
     """
-    if live_radar.RADAR_VERSION != RADAR_V14_VERSION:
+    if live_radar.RADAR_VERSION != RADAR_V15_VERSION:
         raise RuntimeError(
             "radarversionens capture-tidslinje måste utökas före settlement")
     return live_radar.cohort_for(
@@ -342,6 +343,26 @@ def _cell(row: dict) -> Optional[tuple]:
     return (row["league"], minute_band, diff_band)
 
 
+def _cluster_lift_ci90(per_match: dict[tuple, list[float]],
+                       n_boot: int = 400) -> Optional[list[float]]:
+    """Match-klustrat bootstrap-KI90 för lyft (utfall − cellbasrate) över matcher."""
+    import random
+    clusters = [sum(v) / len(v) for v in per_match.values() if v]
+    if len(clusters) < 5:
+        return None
+    rng = random.Random(20261201)
+    k = len(clusters)
+    means = []
+    for _ in range(n_boot):
+        s = 0.0
+        for _ in range(k):
+            s += clusters[rng.randrange(k)]
+        means.append(s / k)
+    means.sort()
+    return [round(means[int(0.05 * n_boot)], 4),
+            round(means[int(0.95 * n_boot)], 4)]
+
+
 def _version_facit(rows: list[dict]) -> dict:
     """Ett isolerat momentfacit för exakt en signalversion."""
     out = {"n_moments": len(rows), "groups": {}}
@@ -366,6 +387,7 @@ def _version_facit(rows: list[dict]) -> dict:
                     continue
                 cells.setdefault(cell, []).append(int(row[field]))
             matched_rates: list[float] = []
+            per_match_lift: dict[tuple, list[float]] = {}
             without_cell = 0
             for row in resolved:
                 cell = _cell(row)
@@ -373,7 +395,11 @@ def _version_facit(rows: list[dict]) -> dict:
                     without_cell += 1
                     continue
                 values = cells[cell]
-                matched_rates.append(sum(values) / len(values))
+                br = sum(values) / len(values)
+                matched_rates.append(br)
+                per_match_lift.setdefault(
+                    (row["provider"], row["event_id"]), []).append(
+                        int(row[field]) - br)
             group["outcomes"][field] = {
                 "label": label,
                 "n_resolved": len(resolved),
@@ -384,6 +410,7 @@ def _version_facit(rows: list[dict]) -> dict:
                 # kontrollrater över de settlade signalögonblicken
                 "base_rate": (sum(matched_rates) / len(matched_rates)
                               if matched_rates else None),
+                "lift_ci90": _cluster_lift_ci90(per_match_lift),
                 "base_n_signal_moments": len(matched_rates),
                 "without_cell": without_cell,
                 "control_resolved": sum(len(v) for v in cells.values()),

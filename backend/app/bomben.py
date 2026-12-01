@@ -18,6 +18,8 @@ from __future__ import annotations
 import math
 from typing import Optional
 
+from . import derive, pool_payout_v2
+from .analysis import power_probs_v2
 from .pinnacle import Pinnacle
 from .svenskaspel import SvenskaSpel, _f
 
@@ -25,6 +27,55 @@ MAX_GOALS = 7          # rutnät 0..7 mål per lag (täcker i praktiken allt)
 _POISSON_N = 12        # beräkna pmf längre för korrekt normalisering
 RATIO = 0.65           # antagen återbetalningsandel (Oddset-pool); skalar bara EV-nivån
 BUILD_CAND = 6         # kandidatresultat per match i radbyggaren (6^3 = 216 rader)
+DC_RHO = -0.06         # Dixon-Coles lågmålskorrelation för exakta resultat (0-0/1-0/0-1/1-1)
+BOMBEN_MODEL_VERSION = "bomben-dc-v2"
+
+
+def market_index_from_store(store) -> list[dict]:
+    """Bygg ett lokalt xG-index ur aktivt marknadsankare (SBOBET/Kambi AH +
+    Smarkets/Kambi Ö/U) via `derive.dc_invert` — återställer Bombens målmodell
+    utan Pinnacle."""
+    import datetime as dt
+    now = dt.datetime.now(dt.timezone.utc)
+    frm = (now - dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    to = (now + dt.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ms = store.oddset_matches(since=frm, until=to)
+    if not ms:
+        return []
+    latest = store.oddset_latest([m["id"] for m in ms])
+    out = []
+    for m in ms:
+        odds = latest.get(m["id"]) or {}
+        ah = None
+        for src in ("sbobet", "svenskaspel", "expekt"):
+            cand = (odds.get(src) or {}).get("ah") or {}
+            if cand.get("available") and cand.get("line") is not None and cand.get("H") and cand.get("A"):
+                ah = cand
+                break
+        ou = None
+        for src in ("smarkets", "svenskaspel", "expekt"):
+            cand = (odds.get(src) or {}).get("ou") or {}
+            if cand.get("available") and cand.get("line") is not None and cand.get("O") and cand.get("U"):
+                ou = cand
+                break
+        if not ah or not ou:
+            continue
+        p_ah = power_probs_v2({"H": 1.0 / ah["H"], "A": 1.0 / ah["A"]})
+        p_ou = power_probs_v2({"O": 1.0 / ou["O"], "U": 1.0 / ou["U"]})
+        if not p_ah or not p_ou:
+            continue
+        xg = derive.dc_invert(float(ah["line"]), p_ah["H"],
+                              float(ou["line"]), p_ou["O"], rho=DC_RHO)
+        if not xg:
+            continue
+        out.append({
+            "id": m["id"],
+            "home": m["home"], "away": m["away"],
+            "start": m.get("start"),
+            "home_xg": round(xg[0], 3), "away_xg": round(xg[1], 3),
+            "source": "anchor-v2",
+        })
+    return out
 
 
 def _poisson_pmf(mu: float, n: int = MAX_GOALS) -> list[float]:
@@ -58,9 +109,11 @@ def _participants(event: dict) -> tuple[str, str, Optional[str], Optional[str]]:
     return h.get("name", ""), a.get("name", ""), h.get("isoCode"), a.get("isoCode")
 
 
-def analyze_bomben(draw: dict, pin_index: Optional[list[dict]] = None) -> dict:
-    """Analysera en Bomben-omgång: per match folk- och modellfördelning över
-    resultat + värde (modell ÷ folk). pin_index = Pinnacle.soccer_index()."""
+def analyze_bomben(draw: dict, pin_index: Optional[list[dict]] = None,
+                   *, rho: float = DC_RHO) -> dict:
+    """Analysera en Bomben-omgång: per match folk- och Dixon-Coles-modellfördelning
+    över resultat + värde (modell ÷ folk). `pin_index` kan komma från Pinnacle
+    eller från `market_index_from_store` (SBOBET/Smarkets via `derive.dc_invert`)."""
     matcher = Pinnacle() if pin_index else None
     matches = []
     for ev in draw.get("events", []):
@@ -76,15 +129,15 @@ def analyze_bomben(draw: dict, pin_index: Optional[list[dict]] = None) -> dict:
         if swapped and home_xg is not None and away_xg is not None:
             home_xg, away_xg = away_xg, home_xg   # spegla till SvS hemma/borta
 
-        mh = _poisson_pmf(home_xg) if home_xg else None
-        ma = _poisson_pmf(away_xg) if away_xg else None
+        mat = (derive.dc_grid(home_xg, away_xg, rho, max_goals=MAX_GOALS)
+               if (home_xg and away_xg) else None)
 
-        # rutnät: per exakt resultat folk-andel, modell-P och värdekvot
+        # rutnät: per exakt resultat folk-andel, modell-P (Dixon-Coles) och värdekvot
         grid = []
         for h in range(MAX_GOALS + 1):
             for a in range(MAX_GOALS + 1):
                 folk = fh[h] * fa[a] if h < len(fh) and a < len(fa) else 0.0
-                pm = (mh[h] * ma[a]) if (mh and ma) else None
+                pm = mat[h][a] if mat is not None else None
                 ratio = (pm / folk) if (pm is not None and folk > 0) else None
                 grid.append({"score": f"{h}-{a}", "h": h, "a": a,
                              "folk": round(folk, 4),
@@ -102,7 +155,8 @@ def analyze_bomben(draw: dict, pin_index: Optional[list[dict]] = None) -> dict:
             "description": ev.get("eventDescription"),
             "match_start": start, "home": home, "away": away,
             "home_xg": home_xg, "away_xg": away_xg,
-            "has_model": mh is not None,
+            "has_model": mat is not None,
+            "model_source": hit.get("source", "pinnacle") if hit else None,
             "matched": f'{hit["home"]} - {hit["away"]}' if hit else None,
             "grid": grid, "top_value": top_value,
             "top_model": top_model, "top_folk": top_folk,
@@ -171,7 +225,7 @@ def build_bomben_system(analysis: dict, budget: float = 50.0,
                         nxt.append((cpm * pm, cpf * pf))
             combos = nxt
         for pm, pf in combos:
-            div = min(pott, pott / (field * pf + 1.0)) if (pott and field) else 0.0
+            div = pool_payout_v2.share_exact(pott, field * pf) if (pott and field) else 0.0
             ev += pm * div
             pall += pm
         return ev, pall, 0.0, len(combos)
@@ -182,26 +236,26 @@ def build_bomben_system(analysis: dict, budget: float = 50.0,
             r *= len(p["H"]) * len(p["A"])
         return r
 
-    # girigt: lägg till den kolumn (hemma/borta i någon match) som ger mest
-    # EV-ökning per ny rad, så länge radantalet ryms i budget
+    # girigt: prova ALLA rimliga omarkerade målkolumner (inte bara låst
+    # sannolikhetsordning — så värdekolumner kan väljas före överspelade mål)
     cur_ev = system_ev()[0]
     while True:
         best, best_eff = None, 0.0
         base_rows = rows_count()
         for p in per:
             for axis, order, sel in (("H", p["home_order"], p["H"]), ("A", p["away_order"], p["A"])):
-                nxt = next((g for g in order if g not in sel), None)
-                if nxt is None:
-                    continue
                 new_rows = base_rows // (len(sel)) * (len(sel) + 1)
                 if new_rows > target:
                     continue
-                sel.append(nxt)
-                ev2 = system_ev()[0]
-                sel.pop()
-                eff = (ev2 - cur_ev) / (new_rows - base_rows) if new_rows > base_rows else 0.0
-                if eff > best_eff:
-                    best, best_eff = (p, axis, nxt, ev2), eff
+                for nxt in order:
+                    if nxt in sel:
+                        continue
+                    sel.append(nxt)
+                    ev2 = system_ev()[0]
+                    sel.pop()
+                    eff = (ev2 - cur_ev) / (new_rows - base_rows) if new_rows > base_rows else 0.0
+                    if eff > best_eff:
+                        best, best_eff = (p, axis, nxt, ev2), eff
         if best is None:
             break
         p, axis, g, ev2 = best
@@ -220,7 +274,7 @@ def build_bomben_system(analysis: dict, budget: float = 50.0,
             h, a = (int(x) for x in s.split("-"))
             pm *= p["hp"].get(h, 0.0) * p["ap"].get(a, 0.0)
             pf *= p["hf"].get(h, 0.0) * p["af"].get(a, 0.0)
-        div = min(pott, pott / (field * pf + 1.0)) if (pott and field) else 0.0
+        div = pool_payout_v2.share_exact(pott, field * pf) if (pott and field) else 0.0
         detail.append({"scores": r, "p": pm, "folk": pf, "ev": pm * div, "dividend": div})
     detail.sort(key=lambda x: x["ev"], reverse=True)
 

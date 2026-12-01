@@ -895,7 +895,7 @@ function PoolV3() {
             {currentPayouts?.available && <> · spelvärde <b className={((currentPayouts.spelvarde_proj ?? currentPayouts.spelvarde) || 0) >= 1 ? 'pos' : ''}>
               {Math.round(((currentPayouts.spelvarde_proj ?? currentPayouts.spelvarde) || 0) * 100)}%</b></>}
             {currentPayouts?.jackpot > 0 && <> · 💰 {kr(currentPayouts.jackpot)}</>}
-            {currentPayouts?.available && <PlayRec payouts={currentPayouts} product={product} />}
+            {currentPayouts?.available && <PlayRec payouts={currentPayouts} product={product} expandable />}
           </span>
         )}
         {game !== 'big9' && <span className="v3steps">

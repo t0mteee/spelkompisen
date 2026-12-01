@@ -60,6 +60,27 @@ class PayoutV2Tests(unittest.TestCase):
         self.assertAlmostEqual(1000 * dist[2], v2.expected_winners(1000, dist, 2))
         self.assertEqual(0.0, v2.expected_winners(1000, dist, 9))
 
+    def test_draw_risk_v3_implicerad_maltotal(self):
+        from app import builder
+        # Kambi 2.5 med låg Under (1.60 / 2.35) implicerar μ̂ < 2.30 ⇒ X-skyddad vid P(X)=0.30!
+        v3 = builder.draw_risk_values_v3(0.30, 2.5, over_odds=2.35, under_odds=1.60)
+        self.assertTrue(v3["low_total"])
+        self.assertTrue(v3["protected"])
+        self.assertLess(v3["implied_mu"], 2.30)
+        # Hög Over (1.60 / 2.35) implicerar hög total ⇒ inte lågtotal, inte skyddad vid 0.30
+        v3_hi = builder.draw_risk_values_v3(0.30, 2.5, over_odds=1.60, under_odds=2.35)
+        self.assertFalse(v3_hi["low_total"])
+        self.assertFalse(v3_hi["protected"])
+
+    def test_big9_dc_rho_hojer_xu_mot_oberoende_poisson(self):
+        from app import big9_builder as b9
+        odds = {"home": 2.4, "tie": 3.2, "away": 3.1, "over": 2.1, "under": 1.75}
+        p0 = b9.cell_probabilities(odds, rho=0.0)
+        pdc = b9.cell_probabilities_dc(odds)
+        self.assertAlmostEqual(1.0, sum(pdc.values()))
+        # Med negativt ρ får (0,0) och (1,1) högre startvikt ⇒ XU > oberoende Poisson
+        self.assertGreater(pdc["XU"], p0["XU"])
+
 
 if __name__ == "__main__":
     unittest.main()

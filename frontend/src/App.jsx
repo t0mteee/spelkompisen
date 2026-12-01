@@ -29,7 +29,12 @@ function Collection() {
   const [st, setSt] = useState(null)
   const [err, setErr] = useState(null)
   const [open, setOpen] = useState(false)
-  const refresh = async () => { try { setSt(await (await fetch('/api/collection/status')).json()) } catch { /* */ } }
+  const refresh = async (signal) => {
+    try {
+      const r = await fetch('/api/collection/status', signal ? { signal } : undefined)
+      setSt(await r.json())
+    } catch { /* avbruten eller tillfälligt nätfel */ }
+  }
   const start = async () => {
     try {
       const r = await (await fetch('/api/collection/start', { method: 'POST' })).json()
@@ -42,9 +47,23 @@ function Collection() {
     // Första körningen läggs i samma timerslinga som fortsättningen. Effekten
     // installerar då bara synkroniseringen; state ändras först när I/O:t är
     // klart och aldrig synkront under själva React-effekten.
-    const first = setTimeout(refresh, 0)
-    const id = setInterval(refresh, 10000)
-    return () => { clearTimeout(first); clearInterval(id) }
+    let controller = null
+    const poll = () => {
+      if (document.hidden) return
+      controller?.abort()
+      controller = new AbortController()
+      refresh(controller.signal)
+    }
+    const first = setTimeout(poll, 0)
+    const id = setInterval(poll, 10000)
+    const onVisible = () => { if (!document.hidden) poll() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(first)
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      controller?.abort()
+    }
   }, [])
 
   const active = st?.active
@@ -245,6 +264,8 @@ function OddsCell({ o, derived, stale, reference, picked, onToggle, valueOk, ser
   }
   return (
     <td className={cls.join(' ')} data-sign={o.sign} onClick={onToggle}
+      tabIndex={0} role="button" aria-pressed={picked}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
       onMouseEnter={showTip} onMouseLeave={() => setTipPos(null)}
       style={inRowMode ? { background: rowCount > 0 ? `rgba(61,220,132,${(0.07 + 0.38 * share).toFixed(3)})` : undefined } : undefined}
       title={inRowMode ? `${rowCount || 0} av ${rowTotal} överlevande rader använder ${o.sign}` + (hasSeries ? '' : ' · klicka för att bygga om manuellt')
@@ -305,7 +326,14 @@ function AnalysisTable({ matches, product, drawNumber, selected, onSelect, picks
               <tr className={selected === m.event_number ? 'sel' : ''}>
                 <td>{m.event_number}</td>
                 <td className="match clickable" title="klicka för oddsgraf"
-                  onClick={() => onSelect(selected === m.event_number ? null : m.event_number)}>
+                  tabIndex={0} role="button" aria-expanded={selected === m.event_number}
+                  onClick={() => onSelect(selected === m.event_number ? null : m.event_number)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onSelect(selected === m.event_number ? null : m.event_number)
+                    }
+                  }}>
                   {m.description}
                   <div className="league">🕑 {fmtStart(m.match_start)} · {m.league}{derived ? ' · sharp härledd' : ''}</div>
                   {poolTotalParts(m).length > 0 && <div className="league ou-line" title={poolTotalTitle(m)}>{poolTotalParts(m).join(' · ')}</div>}
@@ -800,9 +828,11 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
   const [redOn, setRedOn] = useState(false)
   const [minDiv, setMinDiv] = useState(50)
   const [turnover, setTurnover] = useState(null)   // null = använd live-omsättning
+  const [turnoverDraft, setTurnoverDraft] = useState(null)
   const [jackpotOverride, setJackpotOverride] = useState(null)
   const [copied, setCopied] = useState(false)
   const [svsHandoff, setSvsHandoff] = useState(null)
+  const [actionErr, setActionErr] = useState(null)
   const [bankroll, setBankroll] = useState(() => {
     try { return Number(localStorage.getItem('svs_bankroll')) || 5000 } catch { return 5000 }
   })
@@ -838,46 +868,54 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
   // facit per kupong (mot publicerad utdelning, inte kontrafaktisk utspädning)
   // och livestatus för reducerade system medan omgången pågår.
   const [played, setPlayed] = useState(null)
-  const playedStatus = played?.rows === pickRows ? played.status : false
-  const markPlayed = async () => {
-    const submittedRows = pickRows
-    setPlayed({ rows: submittedRows, status: 'sparar' })
-    try {
-      const res = await fetch('/api/pool/played', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          product, draw_number: draw,
-          rows: pickRows.map((r) => r.join('')),
-          row_price: payouts?.row_price || 1,
-          events_order: matches.map((m) => m.event_number),
-          // build_kind var förr hårdkodat 'kupong' och strategy/budget/vikt
-          // skickades aldrig, trots att kolumnerna fanns — bokförda kuponger
-          // gick därför inte att koppla till förslaget de byggde på.
-          build_kind: buildConfig?.source || 'kupong',
-          strategy: buildConfig?.strategy ?? null,
-          budget: buildConfig?.budget ?? null,
-          value_weight: buildConfig?.value_weight ?? null,
-          label: `${product} ${draw}${buildConfig?.label ? ` · ${buildConfig.label}` : ''}`,
-        }),
-      })
-      setPlayed({ rows: submittedRows, status: res.ok })
-      if (!res.ok) alert('Kunde inte bokföra kupongen — se backend-loggen.')
-    } catch {
-      setPlayed({ rows: submittedRows, status: false })
-      alert('Kunde inte nå backend.')
-    }
-  }
   const egnaUrl = egnaRaderUrl(product)
   const rowMode = !!(pickRows && pickRows.length)
   const couponGroups = matches.map((m) => picks[m.event_number] || [])
   const nRows = rowMode ? pickRows.length
     : couponGroups.reduce((a, g) => a * (g.length || 1), 1)
+  const playedKey = rowMode ? pickRows : picks
+  const playedStatus = played?.key === playedKey ? played.status : false
+  const markPlayed = async () => {
+    setActionErr(null)
+    if (nRows > 50000) {
+      setActionErr(`Systemet är för stort (${nRows} rader) för att bokföra.`)
+      return
+    }
+    const rows = rowMode ? pickRows : cartesianRows(couponGroups)
+    if (!rows.length) return
+    setPlayed({ key: playedKey, status: 'sparar' })
+    try {
+      const res = await fetch('/api/pool/played', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product, draw_number: draw,
+          rows: rows.map((r) => r.join('')),
+          row_price: payouts?.row_price || 1,
+          events_order: matches.map((m) => m.event_number),
+          // build_kind var förr hårdkodat 'kupong' och strategy/budget/vikt
+          // skickades aldrig, trots att kolumnerna fanns — bokförda kuponger
+          // gick därför inte att koppla till förslaget de byggde på.
+          build_kind: rowMode ? (buildConfig?.source || 'kupong') : 'egen_kupong',
+          strategy: rowMode ? (buildConfig?.strategy ?? null) : null,
+          budget: rowMode ? (buildConfig?.budget ?? null) : null,
+          value_weight: rowMode ? (buildConfig?.value_weight ?? null) : null,
+          label: `${product} ${draw}${rowMode && buildConfig?.label ? ` · ${buildConfig.label}` : ''}`,
+        }),
+      })
+      setPlayed({ key: playedKey, status: res.ok })
+      if (!res.ok) setActionErr('Kunde inte bokföra kupongen — se backend-loggen.')
+    } catch {
+      setPlayed({ key: playedKey, status: false })
+      setActionErr('Kunde inte nå backend.')
+    }
+  }
   const egnaFilename = egnaRaderFilename(product, draw)
   const svsHandoffStatus = svsHandoff?.pickRows === pickRows && svsHandoff?.picks === picks
     ? svsHandoff.status : null
   const downloadEgna = () => {
+    setActionErr(null)
     if (nRows > 50000) {
-      alert(`Systemet är för stort (${nRows} rader) för filexport.`)
+      setActionErr(`Systemet är för stort (${nRows} rader) för filexport.`)
       return false
     }
     const rows = rowMode ? pickRows : cartesianRows(couponGroups)
@@ -914,19 +952,26 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
             <>
               <div className="reducer">
                 <label>Omsättning (mkr)
-                  <input type="number" min="0" step="0.5" value={(effTurnover / 1e6).toFixed(2)}
-                    onChange={(e) => setTurnover(Number(e.target.value) * 1e6)} />
+                  <input type="number" min="0" step="0.5"
+                    value={turnoverDraft ?? (effTurnover / 1e6).toFixed(2)}
+                    onChange={(e) => {
+                      const raw = e.target.value
+                      setTurnoverDraft(raw)
+                      const parsed = Number(raw)
+                      if (raw !== '' && Number.isFinite(parsed) && parsed >= 0) setTurnover(parsed * 1e6)
+                    }}
+                    onBlur={() => setTurnoverDraft(null)} />
                 </label>
                 <label>Jackpot (mkr)
                   <input type="number" min="0" step="0.5" value={(jackpot / 1e6)}
                     onChange={(e) => setJackpotOverride(Number(e.target.value) * 1e6)} />
                 </label>
                 {payouts?.projected_turnover > (payouts?.turnover || 0) && turnover !== payouts.projected_turnover && (
-                  <button onClick={() => setTurnover(payouts.projected_turnover)}
+                  <button onClick={() => { setTurnover(payouts.projected_turnover); setTurnoverDraft(null) }}
                     title="Räkna EV/utdelning mot förväntad slutomsättning (median av senaste omgångarna) i stället för nuvarande — den ärliga siffran tidigt i veckan.">
                     → prognos ({kr(payouts.projected_turnover)})</button>
                 )}
-                {turnover != null && <button onClick={() => setTurnover(null)}>↺ live</button>}
+                {turnover != null && <button onClick={() => { setTurnover(null); setTurnoverDraft(null) }}>↺ live</button>}
               </div>
               <label className="reducer">
                 <input type="checkbox" checked={redOn} onChange={(e) => setRedOn(e.target.checked)} />
@@ -1004,14 +1049,15 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
             </button>}
             <button onClick={copyCoupon} title={rowMode ? 'Kopierar alla rader, en per rad' : 'Kopierar valda tecken per match'}>
               {copied === 'fel' ? 'Kunde inte kopiera' : copied ? '✓ Kopierad' : rowMode ? `Kopiera ${nRows} rader` : 'Kopiera kupong'}</button>
-            {rowMode && pickRows.length > 0 && (
+            {s.complete && nRows > 0 && nRows <= 50000 && (
               <button className={playedStatus ? 'playedbtn on' : 'playedbtn'}
                 onClick={markPlayed} disabled={playedStatus === 'sparar'}
-                title="Bokför att DU har lämnat in den här kupongen hos Svenska Spel. Inget spel läggs härifrån — knappen ger facit per kupong och livestatus för reducerade system under omgången.">
+                title="Bokför att DU har lämnat in den här kupongen hos Svenska Spel. Inget spel läggs härifrån — knappen ger facit per kupong och livestatus under omgången.">
                 {playedStatus === true ? '✓ Bokförd som spelad'
                   : playedStatus === 'sparar' ? 'Sparar…' : '🎟️ Markera som spelad'}</button>
             )}
           </div>
+          {actionErr && <p className="neg" role="alert">{actionErr}</p>}
           {svsHandoffStatus && (
             <div className="svs-ready">
               <b>Filen är klar:</b> <code>{egnaFilename}</code>
@@ -1349,18 +1395,29 @@ function BombenView({ draw, nonce }) {
 // information, så chipet visar i stället AVSTÅNDET till nästa tröskel: hur stor
 // jackpot som saknas. Prefixet säger "omgången" av samma skäl — den tittar inte
 // på ditt system, din EV eller κ.
-function PlayRec({ payouts, product }) {
+function PlayRec({ payouts, product, expandable = false }) {
   const { sv, proj, level, gap } = playRecommendation(payouts)
   const thirteen = product === 'stryktipset' || product === 'europatipset'
   const label = level === 'go' ? 'jackpot — spela' : level === 'thin' ? 'tunt' : 'avstå'
   const need = gap != null ? kompaktKr(gap) : null
-  // Pillret och avståndet är SKILDA element: poolkorten är 159 px breda på
-  // mobil, så en enda nowrap-rad klipptes mitt i beloppet. Nu wrappar de i
-  // stället till två rader och hela summan går att läsa.
+  const shortTip = `Gäller omgången (inte din kupong): spelvärde ${Math.round(sv * 100)} %`
+    + (need ? ` · saknar ${need} jackpot till ${sv >= 0.8 ? '100 %' : '80 %'}` : '')
+  const detailText = `Prognostiserat spelvärde ${Math.round(sv * 100)} % = återbetalning (${Math.round((payouts.payout_ratio || 0) * 100)} %) + jackpot / ${proj ? 'prognostiserad' : 'nuvarande'} omsättning.`
+    + (need ? ` Det krävs ${need} mer i jackpot för ${sv >= 0.8 ? 'spelläge (100 %)' : 'tunt läge (80 %)'}.` : '')
+    + ` Under 80 %: avstå eller spela symboliskt. 80–100 %: tunt, kräver +${payouts.hurdle != null ? `${Math.round(payouts.hurdle * 100)} %` : 'radvalsfördel'} mot fältet. ≥100 %: jackpot subventionerar fältet.`
+    + (thirteen
+      ? ' 13-matchsspel: ingen påvisad radvalsfördel (PH5) — spelvärdet är hela caset.'
+      : ' Topptipset: uppmätt radvalsfördel +7–15 pp mot folk-/favoritrad (PH5), men hög varians.')
   return (
-    <span className="playrec-wrap" title={`Gäller OMGÅNGEN, inte din kupong — den tittar varken på ditt system, din EV eller κ. Prognostiserat spelvärde ${Math.round(sv * 100)} % = produktens återbetalning (${Math.round((payouts.payout_ratio || 0) * 100)} %, konstant) plus jackpot delat med omsättningen. Utan jackpot kan svaret därför inte bli något annat än avstå.${need ? ` Det krävs ${need} mer i jackpot för att nå ${sv >= 0.8 ? 'spelläge (100 %)' : 'tunt läge (80 %)'} vid ${proj ? 'prognostiserad' : 'nuvarande'} omsättning.` : ''} Under 80 %: uttaget äter mer än någon uppmätt radvalsfördel — avstå eller spela symboliskt. 80–100 %: tunt, spela smått; kräver att slå break-even-hurdlen på ${payouts.hurdle != null ? `+${Math.round(payouts.hurdle * 100)} %` : 'radvalet'} mot fältet. ≥100 %: jackpot/rullpott subventionerar fältet — det är då poolspel kan bära positiv EV.${thirteen ? ' OBS 13-matchsspel: radvalet har ingen påvisad fördel (PH5 2026-07-26) — spelvärdet är hela caset.' : ' Topptipset-spelen: radvalsfördel uppmätt +7–15 pp mot folk-/favoritrad (PH5, 3 976 omgångar), men vinst kommer i en minoritet av omgångarna — variansen är stor.'} Eventuella garantier (t.ex. ensamvinnargaranti) ingår medvetet INTE — villkoren är overifierade mot SvS regler.`}>
+    <span className="playrec-wrap" title={shortTip}>
       <span className={`playrec ${level}`}>omgången: {label}</span>
       {need && <span className="playrec-gap">{level === 'thin' ? 'spela' : 'tunt'} vid +{need}</span>}
+      {expandable && (
+        <details className="playrec-details">
+          <summary title="Visa förklaring av omgångens spelläge">?</summary>
+          <p className="hint">{detailText}</p>
+        </details>
+      )}
     </span>)
 }
 

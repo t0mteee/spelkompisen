@@ -329,8 +329,8 @@ class RollTests(unittest.TestCase):
             self.assertNotIn(book, {b["key"] for b in oddset.BOOKS})
             self.assertIn(book, oddset.passive_sources())
             self.assertNotIn(book, json.dumps(oddset_value.sharp_params()))
-        # anchor-v1 står orörd tills ett eget beslut ändrar den.
-        self.assertEqual({"1x2": "smarkets", "ah": "sbobet"},
+        # anchor-v2 (aktiverad 2026-12-01): Smarkets 1X2+Ö/U, SBOBET AH.
+        self.assertEqual({"1x2": "smarkets", "ah": "sbobet", "ou": "smarkets"},
                          dict(oddset_value.ANCHOR_BY_MARKET))
 
     def test_betfair_exchange_ger_aldrig_vardeflagga(self):

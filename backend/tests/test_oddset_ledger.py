@@ -231,19 +231,19 @@ class PredictionStateTests(unittest.TestCase):
         self.assertGreaterEqual(group["span_days"], 28)
         self.assertEqual(0, group["post_candidate_matches"])
 
-        for i in range(15):
+        for i in range(30):
             captured = candidate_now + dt.timedelta(days=i + 1)
             self._resolved_flag(
                 f"post-{i}", "h3", captured,
                 captured + dt.timedelta(hours=3))
         green = oddset_ledger.prediction_report(
             self.store, update_states=True,
-            now=candidate_now + dt.timedelta(days=20))["groups"][0]
+            now=candidate_now + dt.timedelta(days=35))["groups"][0]
         self.assertEqual("green", green["status"])
-        self.assertEqual(15, green["post_candidate_matches"])
+        self.assertEqual(30, green["post_candidate_matches"])
         self.assertGreater(green["post_candidate_ci"][0], 0)
 
-    def test_bh_fdr_applies_only_to_exploratory_groups(self) -> None:
+    def test_bh_fdr_applies_to_all_testable_groups(self) -> None:
         groups = [
             {"key": ("model", "a", "1x2", "v"), "primary": False,
              "testable": True, "p_value": 0.01},
@@ -255,7 +255,7 @@ class PredictionStateTests(unittest.TestCase):
              "testable": True, "p_value": 0.001},
         ]
         passed = oddset_ledger._bh_pass(groups)
-        self.assertEqual({groups[0]["key"], groups[1]["key"]}, passed)
+        self.assertEqual({groups[0]["key"], groups[1]["key"], groups[3]["key"]}, passed)
 
     def test_friendlies_are_not_a_preregistered_primary_league(self) -> None:
         self.assertNotIn("friendlies", oddset_ledger.PRIMARY_LEAGUES)

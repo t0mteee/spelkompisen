@@ -151,7 +151,7 @@ class LiveRadarTests(unittest.TestCase):
             self.assertEqual(0, live_radar.LEAGUE_PRIORITY[league])
 
     def test_v14_och_alla_synliga_ligor_har_liveprioritet(self):
-        self.assertEqual("chance-gap-shadow-v14", live_radar.RADAR_VERSION)
+        self.assertEqual("chance-gap-shadow-v15", live_radar.RADAR_VERSION)
         # Passerade gränser är frysta — en ändring skulle märka om historiska
         # captures och tyst blanda ihop kohorterna.
         self.assertEqual("2026-08-01T08:00:00Z",
@@ -177,6 +177,8 @@ class LiveRadarTests(unittest.TestCase):
         self.assertEqual("2026-10-03T08:45:00Z",
                          live_radar.RADAR_V13_STARTED_AT)
         self.assertEqual("2026-10-15T22:00:00Z",
+                         live_radar.RADAR_V14_STARTED_AT)
+        self.assertEqual("2026-12-01T08:00:00Z",
                          live_radar.RADAR_VERSION_STARTED_AT)
         for key in ("bestadeild", "premier_league", "serie_a", "la_liga",
                     "bundesliga", "championship", "danish_superliga",

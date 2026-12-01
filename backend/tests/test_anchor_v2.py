@@ -14,8 +14,9 @@ def _book(spread=0.01, qty=(100, 100), p=(0.50, 0.28, 0.22)):
 
 
 class ReglerTests(unittest.TestCase):
-    def test_inte_aktivt(self):
-        self.assertEqual({"1x2": "smarkets", "ah": "sbobet"}, oddset_value.ANCHOR_BY_MARKET)
+    def test_aktivt(self):
+        self.assertEqual({"1x2": "smarkets", "ah": "sbobet", "ou": "smarkets"},
+                         oddset_value.ANCHOR_BY_MARKET)
         self.assertEqual("anchor-v2", anchor_v2.VERSION)
 
     def test_microprice_drar_mot_tunna_sidan(self):

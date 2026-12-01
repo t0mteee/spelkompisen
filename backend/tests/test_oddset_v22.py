@@ -18,20 +18,24 @@ from app.storage import Storage
 # test_kohort_avslutad.py.
 _PINNACLE_ANKARE = None
 _INGEN_AVSLUTAD = None
+_LEGACY_MODELL = None
 
 
 def setUpModule():
-    global _PINNACLE_ANKARE, _INGEN_AVSLUTAD
+    global _PINNACLE_ANKARE, _INGEN_AVSLUTAD, _LEGACY_MODELL
     from unittest import mock as _mock
-    from app import oddset_value as _ov
+    from app import oddset_model as _om, oddset_value as _ov
     _PINNACLE_ANKARE = _mock.patch.object(_ov, "ANCHOR_BY_MARKET", _ov.LEGACY_ANCHORS)
     _PINNACLE_ANKARE.start()
+    _LEGACY_MODELL = _mock.patch.object(_om, "MODEL_PARAMS", _om.LEGACY_MODEL_PARAMS)
+    _LEGACY_MODELL.start()
     _INGEN_AVSLUTAD = _mock.patch.object(oddset_v22, "ENDED_COHORTS", {})
     _INGEN_AVSLUTAD.start()
 
 
 def tearDownModule():
     _INGEN_AVSLUTAD.stop()
+    _LEGACY_MODELL.stop()
     _PINNACLE_ANKARE.stop()
 
 

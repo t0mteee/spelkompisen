@@ -32,7 +32,7 @@ BOOTSTRAP_ITERS = 1000
 CANDIDATE_MIN_FLAGS = 50
 CANDIDATE_MIN_MATCHES = 30
 CANDIDATE_MIN_SPAN_DAYS = 28
-GREEN_NEW_MATCHES = 15
+GREEN_NEW_MATCHES = 30
 FDR_Q = 0.10
 PRIMARY_LEAGUES = {
     "allsvenskan", "superettan", "eliteserien", "obosligaen", "mls",
@@ -313,32 +313,54 @@ def _bootstrap(values: list[dict], key: tuple,
         blocks.setdefault(row["match_id"], []).append(row["close_ev_w"])
     if len(blocks) < 3:
         return None, None
-    groups = list(blocks.values())
+    # Varje match väger lika (klustermedelvärde) så matcher med många flaggor
+    # inte dominerar bootstrap-KI eller signflip-p-värdet.
+    match_means = [sum(group) / len(group) for group in blocks.values()]
+    n_m = len(match_means)
     rng = random.Random(_seed(key))
     means = []
     for _ in range(iters):
-        sample = [rng.choice(groups) for _ in groups]
-        flat = [value for group in sample for value in group]
-        means.append(sum(flat) / len(flat))
+        means.append(sum(rng.choice(match_means) for _ in range(n_m)) / n_m)
     means.sort()
     lo = means[int(iters * 0.05)]
     hi = means[min(iters - 1, int(iters * 0.95))]
     # BH behöver ett p-värde under nollhypotesen, inte svansen i en vanlig
     # bootstrapfördelning som är centrerad på observerat medel. Kluster-
     # signflip behåller all korrelation inom match men centrerar H0 vid noll.
-    observed = sum(value for group in groups for value in group) / sum(map(len, groups))
+    observed = sum(match_means) / n_m
     null_means = []
     null_rng = random.Random(_seed((*key, "null")))
     for _ in range(iters):
-        signed = []
-        for group in groups:
-            flip = null_rng.choice((-1, 1))
-            signed.append([value * flip for value in group])
-        flat = [value for group in signed for value in group]
-        null_means.append(sum(flat) / len(flat))
+        s = sum(v * null_rng.choice((-1, 1)) for v in match_means)
+        null_means.append(s / n_m)
     p = ((1 + sum(mean >= observed for mean in null_means)) / (iters + 1)
          if observed > 0 else 1.0)
     return [round(lo, 4), round(hi, 4)], round(p, 4)
+
+
+def _e_value(rows: list[dict]) -> Optional[float]:
+    """Always-valid sekventiellt e-värde (mixture of martingales) över
+    match-medelvärden av winsoriserad close_ev ∈ [-WINSOR_EV, +WINSOR_EV].
+    E > 20 motsvarar α = 0,05 oavsett hur ofta man tittar (Ville's inequality)."""
+    blocks: dict[str, list[float]] = {}
+    for row in rows:
+        ev = row.get("close_ev")
+        if ev is None:
+            continue
+        blocks.setdefault(row["match_id"], []).append(
+            max(-WINSOR_EV, min(WINSOR_EV, float(ev))))
+    if not blocks:
+        return None
+    xs = [sum(v) / len(v) for v in blocks.values()]
+    # λ ∈ {0.5, 1.0, 2.0, 3.0} ger 1 + λ·x > 0 för |x| ≤ 0.20 (min 0.40)
+    lambdas = (0.5, 1.0, 2.0, 3.0)
+    e_sum = 0.0
+    for lam in lambdas:
+        log_e = 0.0
+        for x in xs:
+            log_e += math.log(max(1e-6, 1.0 + lam * x))
+        e_sum += math.exp(min(log_e, 50.0))
+    return round(e_sum / len(lambdas), 3)
 
 
 def _span(rows: list[dict]) -> tuple[int, int]:
@@ -378,6 +400,7 @@ def _group_stats(rows: list[dict], key: tuple) -> dict:
         "avg_close_ev": round(avg, 4) if avg is not None else None,
         "avg_close_ev_w": round(avg_w, 4) if avg_w is not None else None,
         "ci": ci, "ci_stable": n_matches >= 10, "p_value": p_value,
+        "e_value": _e_value(resolved),
         "testable": testable,
         "candidate_base": bool(testable and ci and ci[0] > 0),
     }
@@ -411,9 +434,10 @@ def _candidate_eta(group: dict, now: dt.datetime) -> Optional[str]:
 
 
 def _bh_pass(groups: list[dict]) -> set[tuple]:
+    # Alla testbara grupper (inkl. PRIMARY_LEAGUES) omfattas av BH-FDR.
     tested = sorted(
         ((group["p_value"], group["key"]) for group in groups
-         if not group["primary"] and group["testable"]),
+         if group["testable"]),
         key=lambda item: item[0])
     accepted = 0
     for rank, (p_value, _) in enumerate(tested, 1):
@@ -744,7 +768,7 @@ def prediction_report(store: Storage, update_states: bool = False,
         })
     fdr_pass = _bh_pass(groups)
     for group in groups:
-        group["fdr_pass"] = group["primary"] or group["key"] in fdr_pass
+        group["fdr_pass"] = group["key"] in fdr_pass
         group["candidate_ready"] = bool(
             group["candidate_base"] and group["fdr_pass"])
 

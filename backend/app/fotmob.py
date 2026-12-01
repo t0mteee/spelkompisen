@@ -64,12 +64,14 @@ LEAGUE_NAMES = {
     ("NOR", "Eliteserien"): "eliteserien",
     ("NOR", "OBOS-ligaen"): "obosligaen",
     ("NOR", "1. Division"): "obosligaen",
+    ("NOR", "1. Divisjon"): "obosligaen",
     ("ISL", "Besta deild karla"): "bestadeild",
     ("ISL", "Besta deild"): "bestadeild",
     # Aktuellt FotMob-namn 2026-08-09 (id 215). De äldre varianterna finns
     # kvar eftersom providern har växlat namn mellan säsonger/dagslistor.
     ("ISL", "Besta deildin"): "bestadeild",
     ("USA", "MLS"): "mls",
+    ("USA", "Major League Soccer"): "mls",
     ("ENG", "Premier League"): "premier_league",
     # Avläst ur FotMobs egen dagslista 2026-09-02 (liga-id 938218).
     ("ENG", "Championship"): "championship",

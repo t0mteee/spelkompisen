@@ -182,6 +182,91 @@ def draw_risk_values(probability: float,
     }
 
 
+DRAW_RISK_VERSION_V3 = "pool-draw-risk-v3"
+DRAW_RISK_MU_MAX = 2.30
+
+
+def implied_total_mu(line: Optional[float], over_odds: Optional[float],
+                     under_odds: Optional[float]) -> Optional[float]:
+    """Lös implicerad förväntad måltotal μ̂ ur Ö/U-lina och odds (Poisson-total).
+
+    Löser problemet med diskret tröskel `line <= 2.25` när Kambi behåller
+    huvudlinan 2.5 men prissätter Under 2.5 lågt (t.ex. 1.60 → μ̂ ≈ 2.15)."""
+    if line is None:
+        return None
+    try:
+        lv = float(line)
+        oo = float(over_odds) if over_odds else None
+        uo = float(under_odds) if under_odds else None
+    except (TypeError, ValueError):
+        return None
+    if not oo or not uo or oo <= 1.0 or uo <= 1.0:
+        return lv
+    from .analysis import power_probs_v2
+    probs = power_probs_v2({"O": 1.0 / oo, "U": 1.0 / uo})
+    if not probs:
+        return lv
+    target_over = probs["O"]
+    # Halvlina (t.ex. 2.5 → mål ≥ 3), hellina (2.0 → push på 2), kvartslina (2.25)
+    from .derive import _half_lines
+    halves = _half_lines(lv)
+
+    def p_over_cond(mu: float) -> float:
+        win = lose = 0.0
+        for h in halves:
+            for k in range(15):
+                pk = math.exp(-mu) * (mu ** k) / math.factorial(k)
+                if k > h + 1e-9:
+                    win += pk / len(halves)
+                elif k < h - 1e-9:
+                    lose += pk / len(halves)
+        return win / (win + lose) if (win + lose) > 0 else 0.5
+
+    lo, hi = 0.3, 6.5
+    for _ in range(40):
+        mid = (lo + hi) / 2.0
+        if p_over_cond(mid) < target_over:
+            lo = mid
+        else:
+            hi = mid
+    return round((lo + hi) / 2.0, 3)
+
+
+def draw_risk_values_v3(probability: float, total_line: Optional[float],
+                        over_odds: Optional[float] = None,
+                        under_odds: Optional[float] = None) -> dict:
+    """pool-draw-risk-v3: X-skydd på implicerad måltotal μ̂ ≤ 2,30 (fallback line ≤ 2,25)."""
+    mu = implied_total_mu(total_line, over_odds, under_odds)
+    low_total = (mu is not None and mu <= DRAW_RISK_MU_MAX) if (over_odds and under_odds) else (
+        total_line is not None and float(total_line) <= DRAW_RISK_TOTAL_MAX)
+    protected = bool(
+        probability >= DRAW_RISK_X_STRONG
+        or (low_total and probability >= DRAW_RISK_X_MIN)
+    )
+    minimum_share = (min(0.20, max(0.10, probability / 2.0))
+                     if protected else 0.0)
+    return {
+        "version": DRAW_RISK_VERSION_V3,
+        "protected": protected,
+        "x_probability": probability or None,
+        "total_line": float(total_line) if total_line is not None else None,
+        "implied_mu": mu,
+        "low_total": low_total,
+        "minimum_x_share": minimum_share,
+    }
+
+
+def draw_risk_context_v3(m: MatchAnalysis) -> dict:
+    out = draw_risk_values_v3(
+        _selection_probability(m, "X"),
+        getattr(m, "total_line", None),
+        getattr(m, "total_over_odds", None),
+        getattr(m, "total_under_odds", None),
+    )
+    out["total_source"] = getattr(m, "total_source", None)
+    return out
+
+
 def draw_risk_context(m: MatchAnalysis) -> dict:
     """Det frysta, gemensamma X-skyddet för alla automatiska byggare."""
     out = draw_risk_values(

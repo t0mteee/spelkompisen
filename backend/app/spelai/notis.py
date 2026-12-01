@@ -48,7 +48,9 @@ LOOKBACK_H = 12
 HORISONT_TEXT = {"6h": "förhandsversion 6 h", "30m": "officiellt förslag 30 min"}
 ROLL_TEXT = {"motivering": "motivering", "larm": "larmkörning",
              "morgonrunda": "morgonrunda", "forskningspass": "forskningspass",
-             "veckogenomgang": "veckogenomgång"}
+             "veckogenomgang": "veckogenomgång", "granskning": "granskning"}
+DIGEST_KINDS = ("genomforande", "roll_klar")
+DIGEST_MIN = 3          # ≥3 rutin-/genomförandenotiser i samma tick → 1 samlad notis
 SAMMANFATTNING_MAX = 180
 TYSTA_HORISONTER = ("6h",)          # poolförslag som bara syns i appen
 TOPPTIPS_FONSTER = (dt.time(12, 0), dt.time(22, 0))   # spelstopp, svensk tid, inklusive
@@ -159,8 +161,9 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
                     "message": f"{namn}: {HORISONT_TEXT[horizon]} fryst för "
                                f"{nivaer} nivå{'er' if nivaer != 1 else ''}. "
                                f"Spelstopp {stopp}.{extra}"})
-    for inbox_id, rubrik, sista, created in conn.execute(
-            "SELECT id, rubrik, sista_tid, created_at FROM spelai_inbox "
+    from . import driftsattning
+    for inbox_id, rubrik, sista, created, alt_json in conn.execute(
+            "SELECT id, rubrik, sista_tid, created_at, alternativ_json FROM spelai_inbox "
             "WHERE typ='beslut' ORDER BY id DESC LIMIT 200"):
         created_at = utc(created)
         if created_at is None or created_at < since:
@@ -170,12 +173,18 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
             continue
         if _besvarat(conn, inbox_id):     # redan besvarat i appen: ingen påminnelse
             continue
+        try:
+            alt = json.loads(alt_json or "[]")
+        except ValueError:
+            alt = []
+        ar_drift = bool(driftsattning.payload_for(alt))
         msg = "Ett nytt beslut väntar på ditt svar"
         if sista_at is not None:
             msg += f" senast {sista_at.astimezone(LOCAL_TZ).strftime('%d/%m %H:%M')}"
         out.append({"key": f"beslut:{inbox_id}", "kind": "beslut",
-                    "inbox_id": inbox_id,
-                    "exempt": sista_at is not None, "close": None,
+                    "inbox_id": inbox_id, "driftsattning": ar_drift,
+                    # Driftsättningar väcker aldrig under tysta timmar (23–07).
+                    "exempt": (sista_at is not None) and not ar_drift, "close": None,
                     "title": "Nytt beslut", "message": f"{msg}: {rubrik[:120]}"})
     out.extend(_roll_kandidater(conn, since=since))
     out.extend(_genomforande_kandidater(conn, since=since))
@@ -274,10 +283,15 @@ def _roll_kandidater(conn, *, since: dt.datetime) -> list[dict]:
 
 def skicka(conn, *, now: dt.datetime, sender: Optional[Sender] = None,
            topic_name: Optional[str] = None, link: Optional[str] = None) -> dict:
-    """Skicka nya notiser. `sender` injiceras i testerna; i drift ntfy."""
+    """Skicka nya notiser. `sender` injiceras i testerna; i drift ntfy.
+
+    Om ≥ DIGEST_MIN rutin-/genomförandenotiser (eller ≥ DIGEST_MIN driftsättningsbeslut)
+    samlas i samma tick (t.ex. efter tysta timmar) skickas EN samlad notis istället
+    för en skur av separata ping, och alla ingående nycklar dedup-bokförs."""
     report = {"skickade": 0, "uppskjutna": 0, "utan_amne": 0, "fel": 0}
     link = link if link is not None else (os.environ.get(LINK_ENV) or None)
     quiet = tysta_timmar(now)
+    ready: list[dict] = []
     for item in kandidater(conn, now=now):
         dedup = f"notis:{item['key']}"
         if tillstand.har_handelse(conn, dedup):
@@ -287,13 +301,17 @@ def skicka(conn, *, now: dt.datetime, sender: Optional[Sender] = None,
         if quiet and not item["exempt"]:
             report["uppskjutna"] += 1
             continue
+        ready.append(item)
+
+    def _send_one(item: dict) -> None:
+        dedup = f"notis:{item['key']}"
         detail = {"kind": item["kind"], "title": item["title"]}
         if not topic_name:
             tillstand.logga(conn, "notis", item["key"],
                             {**detail, "skickad": False, "orsak": "ämne saknas"},
                             now=now, dedup_key=dedup)
             report["utan_amne"] += 1
-            continue
+            return
         ok = (sender or ntfy_sender)(topic_name, item["title"], item["message"],
                                      lank_for(link, item))
         if ok:
@@ -303,6 +321,51 @@ def skicka(conn, *, now: dt.datetime, sender: Optional[Sender] = None,
         else:
             tillstand.logga(conn, "notis_fel", item["key"], detail, now=now)
             report["fel"] += 1
+
+    def _send_digest(items: list[dict], title: str, kind_for_link: str) -> None:
+        if not topic_name:
+            for item in items:
+                _send_one(item)
+            return
+        lines = [f"• {it['title']}: {it['message'][:90]}" for it in items[:8]]
+        if len(items) > 8:
+            lines.append(f"… och {len(items) - 8} till.")
+        body = "\n".join(lines)
+        ok = (sender or ntfy_sender)(
+            topic_name, title, body,
+            lank_for(link, {"kind": kind_for_link, "inbox_id": None}))
+        for item in items:
+            dedup = f"notis:{item['key']}"
+            detail = {"kind": item["kind"], "title": item["title"], "samlad": True}
+            if ok:
+                tillstand.logga(conn, "notis", item["key"],
+                                {**detail, "skickad": True},
+                                now=now, dedup_key=dedup)
+            else:
+                tillstand.logga(conn, "notis_fel", item["key"], detail, now=now)
+        if ok:
+            report["skickade"] += 1
+        else:
+            report["fel"] += len(items)
+
+    rutin = [it for it in ready if it["kind"] in DIGEST_KINDS]
+    drift_beslut = [it for it in ready if it.get("driftsattning")]
+    bundled_keys: set[str] = set()
+    if len(rutin) >= DIGEST_MIN:
+        bundled_keys.update(it["key"] for it in rutin)
+    if len(drift_beslut) >= DIGEST_MIN:
+        bundled_keys.update(it["key"] for it in drift_beslut)
+
+    for item in ready:
+        if item["key"] not in bundled_keys:
+            _send_one(item)
+    if len(drift_beslut) >= DIGEST_MIN:
+        _send_digest(drift_beslut,
+                     f"{len(drift_beslut)} driftsättningar väntar", "beslut")
+    if len(rutin) >= DIGEST_MIN:
+        has_beslut = any(it["kind"] == "genomforande" for it in rutin)
+        _send_digest(rutin, f"Agenten: {len(rutin)} händelser",
+                     "genomforande" if has_beslut else "roll_klar")
     return report
 
 

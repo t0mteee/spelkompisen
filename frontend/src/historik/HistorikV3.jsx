@@ -33,13 +33,18 @@ export function HistorikV3({ initialProduct, onChooseProduct = null }) {
     return () => { current = false }
   }, [product, single])
   useEffect(() => {
-    get('/api/pool/turnover-prognos').then(setHalsa).catch(() => setHalsa(null))
+    let alive = true
+    get('/api/pool/turnover-prognos').then((v) => { if (alive) setHalsa(v) })
+      .catch(() => { if (alive) setHalsa(null) })
+    return () => { alive = false }
   }, [])
   useEffect(() => {
+    let alive = true
     Promise.all(HIST_FAMILIES.map((p) =>
       get(`/api/pool/history?product=${p.id}&limit=1${IS_FAMILY(p.id) ? '&family=1' : ''}`)
         .then((j) => [p.id, j]).catch(() => [p.id, null])))
-      .then((pairs) => setOverview(Object.fromEntries(pairs)))
+      .then((pairs) => { if (alive) setOverview(Object.fromEntries(pairs)) })
+    return () => { alive = false }
   }, [])
 
   const toggle = (n, rowProduct) => {

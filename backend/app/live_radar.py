@@ -46,7 +46,8 @@ RADAR_V11_VERSION = "chance-gap-shadow-v11"
 RADAR_V12_VERSION = "chance-gap-shadow-v12"
 RADAR_V13_VERSION = "chance-gap-shadow-v13"
 RADAR_V14_VERSION = "chance-gap-shadow-v14"
-RADAR_VERSION = RADAR_V14_VERSION
+RADAR_V15_VERSION = "chance-gap-shadow-v15"
+RADAR_VERSION = RADAR_V15_VERSION
 
 # En observation som inte bevisligen hör till någon kohort. Se `cohort_for`.
 RADAR_TRANSITIONAL = "transitional"
@@ -149,7 +150,11 @@ RADAR_V13_STARTED_AT = "2026-10-03T08:45:00Z"
 # Gränsen ligger framåt vid midnatt CEST: kvällens sista cupmatcher startar
 # 19:00Z och inget annat i scopet pågår vid gränsen.
 RADAR_V14_STARTED_AT = "2026-10-15T22:00:00Z"
-RADAR_VERSION_STARTED_AT = RADAR_V14_STARTED_AT
+# v15 (2026-12-01): FotMob MLS ("Major League Soccer") och OBOS ("1. Divisjon")
+# i scopet + rullande 15-min xG-taktkrav (stoppar Gambler's Fallacy efter
+# gammalt missat läge) + avdubblad proxy_index utan fyrdubbelräkning.
+RADAR_V15_STARTED_AT = "2026-12-01T08:00:00Z"
+RADAR_VERSION_STARTED_AT = RADAR_V15_STARTED_AT
 
 # OBSERVERADE växlingar — när koden faktiskt bytte.
 #
@@ -756,14 +761,27 @@ def radar_signal(current: dict, previous: Optional[dict] = None) -> dict:
         gaps = [xg_values[i] - goals[i] for i in range(2)]
         index = 0 if gaps[0] >= gaps[1] else 1
         recent_xg = 0.0
+        recent_total_xg = 0.0
+        has_recent = False
         if previous and previous.get(f"xg_{sides[index]}") is not None:
+            has_recent = True
             recent_xg = max(
                 0.0, xg_values[index] -
                 float(previous[f"xg_{sides[index]}"]))
+            if previous.get("xg_home") is not None and previous.get("xg_away") is not None:
+                recent_total_xg = max(
+                    0.0, (xg_values[0] + xg_values[1])
+                    - (float(previous["xg_home"]) + float(previous["xg_away"])))
         total_gap = sum(xg_values) - sum(goals)
-        score = max(gaps[index], total_gap * 0.65) + recent_xg * 0.5
-        active = (15 <= minute <= 78 and remaining >= 12 and
-                  (gaps[index] >= 0.65 or total_gap >= 1.0))
+        # v15: tidsnormaliserad xG-takt och krav på pågående tryck (recent_xg)
+        # när 15-minutershistorik finns, så en tidig missad straff inte triggar
+        # sent i en död match.
+        tempo_ok = (not has_recent) or (recent_xg >= 0.20) or (recent_total_xg >= 0.30)
+        elapsed_frac = max(float(minute) / 90.0, 0.25)
+        rate_gap = gaps[index] / elapsed_frac
+        score = max(gaps[index], total_gap * 0.65) + recent_xg * 0.85
+        active = (15 <= minute <= 78 and remaining >= 12 and tempo_ok and
+                  ((gaps[index] >= 0.65 and rate_gap >= 0.90) or total_gap >= 1.0))
         level = ("strong" if active and
                  (gaps[index] >= 1.15 or total_gap >= 1.65)
                  else "watch" if active else "info")
@@ -774,6 +792,7 @@ def radar_signal(current: dict, previous: Optional[dict] = None) -> dict:
             "chance_gap": round(gaps[index], 2),
             "total_gap": round(total_gap, 2),
             "recent_xg": round(recent_xg, 2),
+            "rate_gap": round(rate_gap, 2),
             "remaining_min": remaining,
             "reason": (
                 f"{team}: {xg_values[index]:.2f} xG men "
@@ -812,16 +831,23 @@ def radar_signal(current: dict, previous: Optional[dict] = None) -> dict:
     # nära utbytbart: korrelation 0,890 mot skott i box, och samma svar vid
     # tröskel ≥8 i 91 % av 1 342 observationer. Tröskelvärdena är OFÖRÄNDRADE
     # — det är ett fält som byts, inte en ny frihetsgrad.
+    # v15: ömsesidigt uteslutande skott-termer så en stor chans på mål i box
+    # inte räknas fyrdubbelt.
     proxy = []
     for side in sides:
+        bc = _num(current, f"big_chances_{side}")
+        so = _num(current, f"shots_on_{side}")
+        sb = _num(current, f"shots_blocked_{side}")
+        si = _num(current, f"shots_inside_{side}")
+        tb = _num(current, f"touches_box_{side}")
+        non_big_on = max(0.0, so - bc)
+        non_on_inside = max(0.0, si - so - sb)
         proxy.append(
-            _num(current, f"big_chances_{side}") * 0.40
-            + _num(current, f"shots_on_{side}") * 0.12
-            # blockerat skott var på väg mot mål: vikt mellan `på mål` och
-            # `i box`, inte en egen kalibrering
-            + _num(current, f"shots_blocked_{side}") * 0.05
-            + _num(current, f"shots_inside_{side}") * 0.025
-            + _num(current, f"touches_box_{side}") * 0.008)
+            bc * 0.40
+            + non_big_on * 0.12
+            + sb * 0.05
+            + non_on_inside * 0.025
+            + tb * 0.008)
     gaps = [proxy[i] - goals[i] for i in range(2)]
     index = 0 if gaps[0] >= gaps[1] else 1
     side = sides[index]
@@ -1015,7 +1041,8 @@ def previous_capture(earlier: list[dict],
 def declared_version_at(observed_at: str) -> str:
     """Vilken kohort som DEKLARERAT äger observationsögonblicket."""
     observed = _parse_iso(observed_at)
-    for version, start in ((RADAR_V14_VERSION, RADAR_V14_STARTED_AT),
+    for version, start in ((RADAR_V15_VERSION, RADAR_V15_STARTED_AT),
+                           (RADAR_V14_VERSION, RADAR_V14_STARTED_AT),
                            (RADAR_V13_VERSION, RADAR_V13_STARTED_AT),
                            (RADAR_V12_VERSION, RADAR_V12_STARTED_AT),
                            (RADAR_V11_VERSION, RADAR_V11_STARTED_AT),

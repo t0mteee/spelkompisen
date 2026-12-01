@@ -11,13 +11,14 @@ from __future__ import annotations
 import datetime as dt
 import functools
 import json
+import math
 import pathlib
 import random
 import subprocess
 from typing import Optional
 
-from . import notify
-from .analysis import _power_probs
+from . import anchor_v2, notify
+from .analysis import _power_probs, power_probs_v2
 from .storage import Storage
 
 
@@ -149,16 +150,14 @@ DRIFT_OUT_P = 0.25
 DRIFT_EARLY = {"fav": -0.0060, "mid": 0.0, "out": +0.0030}
 DRIFT_LATE = {"fav": -0.0012, "mid": 0.0, "out": +0.0007}
 
-# ANKARE PER MARKNAD (anchor-v1, Samans beslut 2026-11-06). Pinnacle spärrar
-# Sverige sedan 2026-11-05 09:30Z. Smarkets (börs, 1X2, overround ~2 %) ankrar
-# 1X2 och SBOBET (asiatisk bok, huvudlina, marginal ~4,7 %) ankrar handikapp.
-# Ö/U och hörnor har INGET ankare: SBOBET:s datumsidor saknar Ö/U och Smarkets
-# har bara 1X2, så de marknaderna ger inga sharp-flaggor. Pinnacle är inget
-# ankare i den här versionen — kommer den tillbaka är det ett nytt beslut, aldrig
-# en tyst blandning i samma facit. Driftjusteringen (band-v8) är uppmätt på
-# Pinnacles stängning och gäller inte för andra källor: den används inte.
-# SBOBET har inga alt-linjer, så samma-linje-regeln kräver huvudlinan.
-ANCHOR_BY_MARKET = {"1x2": "smarkets", "ah": "sbobet"}
+# ANKARE PER MARKNAD (anchor-v2, aktiverad 2026-12-01 efter Samans beslut om
+# Spår A utan 8-veckors väntan). Smarkets ankrar 1X2 (med spread-tak ≤ 200 bp,
+# microprice och 2 pp Betfair Exchange-konsensus när den finns) och Ö/U
+# (redan spread-filtrerad); SBOBET ankrar AH inklusive alt-linor från
+# `oddset_anchor_v2_quote` så AH-CLV inte censureras vid linjeflytt.
+# Hörnor saknar fortfarande skarpt ankare.
+ANCHOR_V1_MARKETS = {"1x2": "smarkets", "ah": "sbobet"}
+ANCHOR_BY_MARKET = {"1x2": "smarkets", "ah": "sbobet", "ou": "smarkets"}
 # Pinnacle-perioden (sharp v8 t.o.m. 2026-11-05): samma kod med denna
 # konfiguration ger exakt den gamla beräkningen OCH den gamla signalversionen
 # (drift band-v8 och alt-linjer gäller bara när ankaret är Pinnacle). Används
@@ -166,9 +165,11 @@ ANCHOR_BY_MARKET = {"1x2": "smarkets", "ah": "sbobet"}
 LEGACY_ANCHORS = {"1x2": "pinnacle", "ah": "pinnacle", "ou": "pinnacle",
                   "cor": "pinnacle"}
 ANCHOR_LABEL = {"smarkets": "Smarkets", "sbobet": "SBOBET", "pinnacle": "Pinnacle"}
-# Flaggor loggade från och med denna tid värderades mot ANCHOR_BY_MARKET och
-# stängs mot samma källa; äldre flaggor stängs mot Pinnacle som förut.
+# Flaggor loggade före ANCHOR_SWITCH_AT stängs mot Pinnacle; mellan
+# ANCHOR_SWITCH_AT och ANCHOR_V2_SWITCH_AT mot anchor-v1; därefter mot anchor-v2.
 ANCHOR_SWITCH_AT = "2026-11-06T00:48:00Z"
+ANCHOR_V2_SWITCH_AT = "2026-12-01T07:00:00Z"
+DEVIG_SIGMA_P = 0.005        # basosäkerhet i devigad sannolikhet för q_cons
 
 def sharp_params(anchors: Optional[dict] = None) -> dict:
     """Sharp-tierns signalparametrar för en ankarkonfiguration.
@@ -189,8 +190,11 @@ def sharp_params(anchors: Optional[dict] = None) -> dict:
                 "drift_early": sorted(DRIFT_EARLY.items()),
                 "drift_late": sorted(DRIFT_LATE.items()),
                 "drift_split_h": DRIFT_EARLY_H}
-    return {**base, "anchors": sorted(anchors.items()),
-            "alt_lines": False, "closing_drift": None}
+    return {**base, "devig": "power_v2", "anchors": sorted(anchors.items()),
+            "anchor_version": anchor_v2.VERSION,
+            "spread_max_bp": anchor_v2.SPREAD_MAX_BP,
+            "consensus_tol_pp": anchor_v2.CONSENSUS_TOL_PP,
+            "alt_lines": True, "closing_drift": None}
 
 
 SHARP_PARAMS = sharp_params()   # dagens konfiguration (läs sharp_params() i ny kod)
@@ -220,14 +224,73 @@ def drift_adjust(fair: dict[str, float], hours_to_start: Optional[float]
     return out
 
 
-def _devig(odds: dict, signs: tuple) -> Optional[dict[str, float]]:
+def _devig(odds: dict, signs: tuple, *, use_v2: bool = False) -> Optional[dict[str, float]]:
     inv = {}
     for s in signs:
         o = odds.get(s)
         if not o or o <= 1.0:
             return None
         inv[s] = 1.0 / o
-    return _power_probs(inv)
+    return power_probs_v2(inv) if use_v2 else _power_probs(inv)
+
+
+def _quote_fresh(seen_iso: Optional[str], now: dt.datetime) -> bool:
+    if not seen_iso:
+        return False
+    try:
+        seen = dt.datetime.fromisoformat(seen_iso.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return False
+    return (now - seen).total_seconds() / 60 <= PRICE_MAX_AGE_MIN
+
+
+def _anchor_v2_1x2_fair(m: dict, p: dict, odds: dict,
+                        now_dt: dt.datetime) -> tuple[Optional[dict[str, float]], Optional[float], Optional[str]]:
+    """anchor-v2 för Smarkets 1X2: spread-tak ≤ 200 bp + microprice + Betfair Ex konsensus.
+
+    Om orderboksdjup saknas i payloaden (t.ex. före första djupinsamlingen eller
+    i enklare tester) används `power_probs_v2` på Smarkets mid, men Betfair Ex-
+    konsensus inom 2 pp tillämpas fortfarande om en färsk Betfair-rad finns."""
+    bf_m = (odds.get("betfair_ex") or {}).get("1x2") or {}
+    bf_odds = ({s: bf_m.get(s) for s in ("1", "X", "2")}
+               if bf_m.get("fresh") and all(bf_m.get(s) for s in ("1", "X", "2"))
+               else None)
+    book = (m.get("anchor_v2") or {}).get("smarkets_1x2") or {}
+    has_depth = (len(book) == 3 and all(
+        _quote_fresh((book.get(s) or {}).get("last_seen_at"), now_dt)
+        for s in ("1", "X", "2")))
+    if has_depth:
+        res = anchor_v2.anchor_1x2(book, bf_odds)
+        if res["probs"] is None:
+            return None, None, res["reason"]
+        spreads = [(book[s]["offer"] - book[s]["bid"]) for s in ("1", "X", "2")
+                   if book[s].get("bid") and book[s].get("offer")]
+        return res["probs"], (max(spreads) if spreads else None), res["basis"]
+    sm = _devig(p, ("1", "X", "2"), use_v2=True)
+    if not sm:
+        return None, None, "ofullstandig_smarkets"
+    if bf_odds:
+        bf = anchor_v2.devig_multiplicative(bf_odds)
+        if bf:
+            both = anchor_v2.consensus(sm, bf)
+            if both is None:
+                return None, None, "borserna_oense"
+            return both, None, "konsensus"
+    return sm, None, "smarkets"
+
+
+def _anchor_v2_sbobet_ah_alt_fair(m: dict, line,
+                                  now_dt: dt.datetime) -> Optional[dict[str, float]]:
+    """SBOBET AH alt-lina ur `oddset_anchor_v2_quote` på exakt bokens lina."""
+    if line is None:
+        return None
+    sb_alt = (m.get("anchor_v2") or {}).get("sbobet_ah") or {}
+    slot = sb_alt.get(int(round(float(line) * 1000)))
+    if not slot or not _quote_fresh(slot.get("last_seen_at"), now_dt):
+        return None
+    if not slot.get("H") or not slot.get("A"):
+        return None
+    return _devig({"H": slot["H"], "A": slot["A"]}, ("H", "A"), use_v2=True)
 
 
 def attach_price_status(matches: list[dict],
@@ -357,18 +420,23 @@ def attach_value(matches: list[dict]) -> None:
             p = (odds.get(anchor) or {}).get(market)
             if not p or not p.get("fresh"):
                 continue
-            fair_main = _devig(p, signs)
+            pinnacle_anchor = anchor == "pinnacle"
+            spread_p = None
+            anchor_basis = None
+            if market == "1x2" and anchor == "smarkets":
+                fair_main, spread_p, anchor_basis = _anchor_v2_1x2_fair(
+                    m, p, odds, now_dt)
+            else:
+                fair_main = _devig(p, signs, use_v2=not pinnacle_anchor)
             if not fair_main:
                 continue
-            pinnacle_anchor = anchor == "pinnacle"
             if pinnacle_anchor:
                 # band-v8 är uppmätt på Pinnacles stängning och gäller bara där.
                 fair_main = drift_adjust(fair_main, hours_left)
             for sign in signs:
                 # bästa EDGE över böckerna: samma-linje-regeln uppfylls antingen
-                # via huvudlinan eller via sharpens alt-linje på BOKENS lina —
-                # båda är rena marknadspriser (steg-upp 2026-07-20). SvS först
-                # så ties inte visas som sidobok.
+                # via huvudlinan eller via ankarets alt-linje på BOKENS lina —
+                # båda är rena marknadspriser. SvS först så ties inte visas som sidobok.
                 best = None   # (edge, bok, odds, fair, linje, via_alt)
                 for bk in sorted(books, key=lambda b: b != "svenskaspel"):
                     s = books[bk].get(market)
@@ -386,8 +454,12 @@ def attach_value(matches: list[dict]) -> None:
                         if fair_here:
                             fair_here = drift_adjust(fair_here, hours_left)
                         via_alt = fair_here is not None
+                    elif anchor == "sbobet" and market == "ah":
+                        fair_here = _anchor_v2_sbobet_ah_alt_fair(
+                            m, s.get("line"), now_dt)
+                        via_alt = fair_here is not None
                     else:
-                        continue      # bara Pinnacle har alt-linjer: samma lina krävs
+                        continue      # övriga marknader kräver huvudlinan
                     if not fair_here:
                         continue
                     edge = fair_here[sign] * s[sign] - 1.0
@@ -397,11 +469,16 @@ def attach_value(matches: list[dict]) -> None:
                 if not best:
                     continue
                 edge, bk, o, fp, line, via_alt = best
+                sigma_p = math.hypot((spread_p / 2.0) if spread_p else 0.0, DEVIG_SIGMA_P)
+                edge_cons = (fp - sigma_p) * o - 1.0
                 entry = {
                     "edge": round(edge, 4), "fair": round(fp, 4),
                     "q": round(edge / max(o - 1.0, 0.01), 4),  # Kelly-kvalitet
+                    "q_cons": round(edge_cons / max(o - 1.0, 0.01), 4),
                     "odds": o, "book": bk, "anchor": anchor,
                     "line": line, "derived": bool(p.get("derived"))}
+                if anchor_basis:
+                    entry["anchor_basis"] = anchor_basis
                 if via_alt:
                     entry["alt_line"] = True
                 elif _held_after_sharp_change(p, books[bk][market]):
@@ -669,7 +746,7 @@ def closing_snapshot(store: Storage, row: dict) -> dict:
                            and all(_seen_after(price, fresh_after)
                                    for price in target.values()))
         if not same_line_fresh and legacy:
-            # alt-linjelagret (bara Pinnacle har alt-linjer): sharpens pris på FLAGGANS lina kan finnas där
+            # alt-linjelagret (Pinnacle): sharpens pris på FLAGGANS lina kan finnas där
             # även när huvudlinan flyttat — färskt exakt-line-close utan censur
             alt_target: dict[str, dict] = {}
             for price in store.oddset_sharp_alt_before(
@@ -682,11 +759,25 @@ def closing_snapshot(store: Storage, row: dict) -> dict:
                             for price in alt_target.values())):
                 target = alt_target
                 same_line_fresh = True
+        elif not same_line_fresh and sources == ("sbobet",) and hist_market == "ah":
+            # anchor-v2: SBOBET:s alt-linor i oddset_anchor_v2_quote löser AH-censureringen
+            alt_target = {}
+            for price in store.anchor_v2_sbobet_ah_before(
+                    row["match_id"], row["match_start"]):
+                if (price.get("line") is not None
+                        and int(round(float(price["line"]) * 1000)) == target_key
+                        and price.get("odds")):
+                    alt_target[price["sign"]] = price
+            if (len(alt_target) == len(signs)
+                    and all(_seen_after(price, fresh_after)
+                            for price in alt_target.values())):
+                target = alt_target
+                same_line_fresh = True
         note = None if same_line_fresh else (
             "linje flyttad" if line_delta else
             f"sharp-stängning äldre än {PRICE_MAX_AGE_MIN} min")
 
-    fair = (_devig({s: target[s]["odds"] for s in signs}, signs)
+    fair = (_devig({s: target[s]["odds"] for s in signs}, signs, use_v2=not legacy)
             if len(target) == len(signs) and note is None else None)
     # Andra ankaret är meningslöst när Smarkets själv är ankaret.
     a2_close = (_anchor2_closing(store, row, hist_market, signs, fresh_after)
@@ -705,17 +796,24 @@ def closing_snapshot(store: Storage, row: dict) -> dict:
 def closing_sources(row: dict, market: str) -> tuple[str, ...]:
     """Källorna en flagga stängs mot: samma ankare som värderade den.
 
-    Flaggor loggade före ANCHOR_SWITCH_AT värderades mot Pinnacle och stängs
-    mot Pinnacle (inkl. härledd); senare mot ANCHOR_BY_MARKET. Tom tupel =
-    marknaden har inget ankare (Ö/U och hörnor i anchor-v1). En prediktion
-    som bär sitt ankare (`fair_source`) stängs mot just det ankaret."""
+    Flaggor loggade före ANCHOR_SWITCH_AT stängs mot Pinnacle (inkl. härledd);
+    mellan ANCHOR_SWITCH_AT och ANCHOR_V2_SWITCH_AT mot anchor-v1 (1X2/AH);
+    från ANCHOR_V2_SWITCH_AT mot ANCHOR_BY_MARKET (anchor-v2: 1X2/AH/Ö/U).
+    En prediktion som bär sitt ankare (`fair_source`) stängs mot just det ankaret."""
     own = row.get("fair_source")
     if own in ("pinnacle", "derived"):
         return ("pinnacle", "derived")
     if own in ANCHOR_SOURCES:
         return (own,)
+    if ANCHOR_BY_MARKET == LEGACY_ANCHORS:
+        return ("pinnacle", "derived")
     first = row.get("first_at") or row.get("captured_at") or row.get("at") or ""
-    anchor = "pinnacle" if first < ANCHOR_SWITCH_AT else ANCHOR_BY_MARKET.get(market)
+    if first < ANCHOR_SWITCH_AT:
+        anchor = "pinnacle"
+    elif first < ANCHOR_V2_SWITCH_AT:
+        anchor = ANCHOR_V1_MARKETS.get(market)
+    else:
+        anchor = ANCHOR_BY_MARKET.get(market)
     if anchor == "pinnacle":
         return ("pinnacle", "derived")
     return (anchor,) if anchor else ()

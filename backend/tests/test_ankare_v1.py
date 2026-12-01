@@ -34,7 +34,7 @@ def _match(odds: dict, hours_to_start: float = 30.0) -> dict:
 
 class KonfigurationTests(unittest.TestCase):
     def test_ankarna_per_marknad(self) -> None:
-        self.assertEqual({"1x2": "smarkets", "ah": "sbobet"},
+        self.assertEqual({"1x2": "smarkets", "ah": "sbobet", "ou": "smarkets"},
                          oddset_value.ANCHOR_BY_MARKET)
         self.assertNotIn("pinnacle", oddset_value.ANCHOR_BY_MARKET.values())
         # ankarna är aldrig böcker att hitta värde hos
@@ -59,7 +59,8 @@ class KonfigurationTests(unittest.TestCase):
         self.assertNotIn("anchors", legacy)
         current = oddset_value.sharp_params()
         self.assertIsNone(current["closing_drift"])
-        self.assertFalse(current["alt_lines"])
+        self.assertTrue(current["alt_lines"])
+        self.assertEqual("anchor-v2", current["anchor_version"])
 
 
 class VardeTests(unittest.TestCase):
@@ -192,14 +193,16 @@ class StangningTests(unittest.TestCase):
 
     def test_kallor_fore_och_efter_bytet(self) -> None:
         fore = {"first_at": "2025-12-31T08:00:00Z"}
-        efter = {"first_at": "2026-01-02T08:00:00Z"}
+        efter_v1 = {"first_at": "2026-11-10T08:00:00Z"}
+        efter_v2 = {"first_at": "2026-12-02T08:00:00Z"}
         cs = oddset_value.closing_sources
         self.assertEqual(("pinnacle", "derived"), cs(fore, "1x2"))
         self.assertEqual(("pinnacle", "derived"), cs(fore, "ou"))
-        self.assertEqual(("smarkets",), cs(efter, "1x2"))
-        self.assertEqual(("sbobet",), cs(efter, "ah"))
-        self.assertEqual((), cs(efter, "ou"))
-        self.assertEqual((), cs(efter, "cor"))
+        self.assertEqual(("smarkets",), cs(efter_v1, "1x2"))
+        self.assertEqual(("sbobet",), cs(efter_v1, "ah"))
+        self.assertEqual((), cs(efter_v1, "ou"))
+        self.assertEqual(("smarkets",), cs(efter_v2, "ou"))
+        self.assertEqual((), cs(efter_v2, "cor"))
         # prediktioner bär sitt ankare och stängs mot just det
         self.assertEqual(("pinnacle", "derived"),
                          cs({"captured_at": "2026-11-07T08:00:00Z",
@@ -245,13 +248,13 @@ class StangningTests(unittest.TestCase):
         self.assertIsNone(row["closing_note"])
         self.assertEqual(1.9, row["closing_odds"])
 
-    def test_modellflagga_pa_ou_far_ingen_stangning(self) -> None:
+    def test_modellflagga_pa_horn_far_ingen_stangning_och_ou_stangs_mot_smarkets(self) -> None:
         start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
         pre = _iso(start - dt.timedelta(minutes=10))
         self.store.oddset_save_market(
-            "m1", "pinnacle", "ou", {"O": {"odds": 1.9, "line": 2.5},
-                                     "U": {"odds": 1.95, "line": 2.5}}, pre)
-        self._flag("mou", "O", start, line=2.5)
+            "m1", "pinnacle", "cor", {"O": {"odds": 1.9, "line": 9.5},
+                                      "U": {"odds": 1.95, "line": 9.5}}, pre)
+        self._flag("mcor", "O", start, line=9.5)
         oddset_value.resolve_closings(self.store)
         row = self.store.oddset_clv_rows()[0]
         self.assertEqual("inget ankare för marknaden", row["closing_note"])

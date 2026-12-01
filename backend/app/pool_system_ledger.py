@@ -133,6 +133,19 @@ PROB_BASE_CHALLENGERS = (
      "prob_base": "sharp"},
 )
 
+# PAYOUT-V2-UTMANARE (förregistrerad 2026-12-01, docs/ph3-payout-v2-forregistrering.md):
+# Rättad utdelningsmodell (q_miss, exakt Poisson, 15 kr-golv, Dirichlet-krympning,
+# enhetlig sannolikhetsbas, X-skydd v3 på implicerad μ̂ ≤ 2,30) + submodulär
+# Lazy Greedy över konkav log-nytta J(S) med B = 20 × budget.
+PAYOUT_V2_CHALLENGERS = (
+    {"key": "payout-v2-b256-medel", "budget": 256.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "primary": False,
+     "method": "payout_v2"},
+    {"key": "payout-v2-b512-medel", "budget": 512.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "primary": False,
+     "method": "payout_v2"},
+)
+
 # PH5 FORWARD, RESEARCH-ONLY (förregistrerat 2026-08-15 före omgång 4966).
 #
 # Historiken gav en lovande 5 000-raderssignal men passerade INTE grinden mot
@@ -378,9 +391,11 @@ def benchmarks_for(product: str) -> tuple[dict, ...]:
     if product in EIGHT_MATCH_PRODUCTS:
         family = (*(b for b in BENCHMARKS
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET),
-                  *PROB_BASE_CHALLENGERS)
+                  *PROB_BASE_CHALLENGERS,
+                  *(b for b in PAYOUT_V2_CHALLENGERS
+                    if b["budget"] <= EIGHT_MATCH_MAX_BUDGET))
     else:
-        family = BENCHMARKS
+        family = (*BENCHMARKS, *PAYOUT_V2_CHALLENGERS)
     return _active(family)
 
 
@@ -623,6 +638,10 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
         n_rows = system.num_rows
         cost = system.cost
         build_note = system.note
+    elif method == "payout_v2":
+        from . import pool_payout_v2
+        rows, n_rows, cost, build_note = pool_payout_v2.build_payout_v2_rows(
+            analysis, bench["budget"], plan, jackpot=jp)
     elif method == "poolopt":
         rows = _poolopt_rows(analysis, bench, plan)
         n_rows = len(rows)

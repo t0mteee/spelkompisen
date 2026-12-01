@@ -421,13 +421,18 @@ def _bomben_pinnacle_index():
     Avstängd Pinnacle (pinnacle.ENABLED, spärrar Sverige sedan 2026-11-05)
     frågas inte alls — förut gav varje sidvisning ett 403-anrop.
     """
-    from . import pinnacle as pinnacle_mod
-    if not pinnacle_mod.enabled():
-        return None
+    from . import pinnacle as pinnacle_mod, bomben as bomben_mod
+    if pinnacle_mod.enabled():
+        try:
+            with Pinnacle() as p:
+                return p.soccer_index(include_without_odds=True)
+        except Exception:  # noqa: BLE001 — fall tillbaka till lokalt marknadsindex
+            pass
     try:
-        with Pinnacle() as p:
-            return p.soccer_index(include_without_odds=True)
-    except Exception:  # noqa: BLE001 — Pinnacle kan Cloudflare-blockas; folk-only då
+        with Storage(read_only=True) as store:
+            idx = bomben_mod.market_index_from_store(store)
+            return idx or None
+    except Exception:  # noqa: BLE001
         return None
 
 

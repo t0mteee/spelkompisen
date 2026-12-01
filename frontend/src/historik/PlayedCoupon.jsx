@@ -396,6 +396,16 @@ function PlayedCouponDetail({ coupon, onClose, onForget = null }) {
   const [detail, setDetail] = useState(null)
   const [error, setError] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    const el = dialogRef.current
+    if (el && typeof el.showModal === 'function' && !el.open) {
+      try { el.showModal() } catch { /* redan öppen eller jsdom */ }
+    }
+    return () => {
+      if (el && typeof el.close === 'function' && el.open) el.close()
+    }
+  }, [])
   useEffect(() => {
     const controller = new AbortController()
     fetch(`/api/pool/played/${coupon.id}`, {
@@ -408,11 +418,6 @@ function PlayedCouponDetail({ coupon, onClose, onForget = null }) {
     })
     return () => controller.abort()
   }, [coupon.id])
-  useEffect(() => {
-    const closeOnEscape = (event) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [onClose])
 
   const events = detail?.events || []
   const rows = detail?.rows || []
@@ -424,9 +429,10 @@ function PlayedCouponDetail({ coupon, onClose, onForget = null }) {
     || event.description
     || `Match ${event.column}`
   return (
-    <div className="played-detail-backdrop" onMouseDown={onClose}>
-      <section className="played-detail" role="dialog" aria-modal="true"
-        aria-labelledby="played-detail-title" onMouseDown={(event) => event.stopPropagation()}>
+    <dialog ref={dialogRef} className="played-detail-backdrop" aria-labelledby="played-detail-title"
+      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onMouseDown={(event) => { if (event.target === dialogRef.current) onClose() }}>
+      <section className="played-detail" onMouseDown={(event) => event.stopPropagation()}>
         <header className="played-detail-head">
           <div>
             <span>{coupon.settled_at ? 'Din rättade kupong' : 'Din pågående kupong'}</span>
@@ -512,7 +518,7 @@ function PlayedCouponDetail({ coupon, onClose, onForget = null }) {
           </div>
         )}
       </section>
-    </div>
+    </dialog>
   )
 }
 
