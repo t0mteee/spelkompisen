@@ -991,6 +991,31 @@ CREATE INDEX IF NOT EXISTS idx_oddset_betexplorer_capture
     ON oddset_betexplorer_capture (match_id, book, market, observed_at);
 """
 
+# anchor-v2 (nattpasset 2026-11-30, förregistrerad i docs/anchor-v2-forregistrering.md,
+# INTE aktiv): orderbokens topp hos Smarkets (1X2) och SBOBET:s alla AH-linor med
+# max_bet. Ändringspunkter: nytt värde = ny rad, oförändrat = last_seen_at flyttas.
+# Insamlingen börjar 2026-12-01; inget bakfylls.
+ANCHOR_V2_SCHEMA = """
+CREATE TABLE IF NOT EXISTS oddset_anchor_v2_quote (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id     TEXT NOT NULL,
+    source       TEXT NOT NULL,          -- 'smarkets' | 'sbobet'
+    market       TEXT NOT NULL,          -- '1x2' | 'ah'
+    line         REAL,                   -- ah: hemmalagets tecken; 1x2: NULL
+    sign         TEXT NOT NULL,          -- 1/X/2 | H/A
+    bid          REAL,                   -- smarkets: sannolikhet 0–1
+    offer        REAL,
+    bid_qty      REAL,
+    offer_qty    REAL,
+    odds         REAL,                   -- sbobet: decimalodds
+    max_bet      REAL,                   -- sbobet: maxinsats på linan
+    observed_at  TEXT NOT NULL,          -- värdet sågs först
+    last_seen_at TEXT NOT NULL           -- senaste svar som bar samma värde
+);
+CREATE INDEX IF NOT EXISTS idx_oddset_anchor_v2_quote
+    ON oddset_anchor_v2_quote (match_id, source, market, line, sign, id);
+"""
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS draws (
     product       TEXT NOT NULL,
@@ -1231,7 +1256,7 @@ CREATE TABLE IF NOT EXISTS oddset_value_log (
     outcome_key  TEXT,
     PRIMARY KEY (match_id, market, sign, line_key, model_version)
 );
-""" + RESULT_STATS_SCHEMA + PREDICTION_SCHEMA + ABSENCE_SCHEMA + ELO_SCHEMA + V2_FEATURE_SCHEMA + V22_SHADOW_SCHEMA + TEAM_EVENT_SCHEMA + POOL_SETTLEMENT_SCHEMA + POOL_PIT_SCHEMA + POOL_STRENGTH_SHADOW_SCHEMA + LIVE_RADAR_SCHEMA + MATCHBOOK_SCHEMA + BETEXPLORER_SCHEMA
+""" + RESULT_STATS_SCHEMA + PREDICTION_SCHEMA + ABSENCE_SCHEMA + ELO_SCHEMA + V2_FEATURE_SCHEMA + V22_SHADOW_SCHEMA + TEAM_EVENT_SCHEMA + POOL_SETTLEMENT_SCHEMA + POOL_PIT_SCHEMA + POOL_STRENGTH_SHADOW_SCHEMA + LIVE_RADAR_SCHEMA + MATCHBOOK_SCHEMA + BETEXPLORER_SCHEMA + ANCHOR_V2_SCHEMA
 
 
 # Additiva migreringar för befintliga DB:er (körs bara vid ny schemaversion).
@@ -1968,6 +1993,54 @@ class Storage:
     @staticmethod
     def _line_key(line: float) -> int:
         return int(round(float(line) * 1000))
+
+    ANCHOR_V2_FIELDS = ("bid", "offer", "bid_qty", "offer_qty", "odds", "max_bet")
+
+    def anchor_v2_save_quotes(self, match_id: str, source: str, market: str,
+                              rows: list[dict], at: str) -> int:
+        """anchor-v2-underlag (ANCHOR_V2_SCHEMA): en rad per ändrat värde.
+
+        rows = [{line?, sign, bid?, offer?, bid_qty?, offer_qty?, odds?, max_bet?}].
+        Volymer rundas till hela enheter så att småbrus i boken inte blir nya rader.
+        Returnerar antalet nya rader."""
+        def value(row: dict) -> tuple:
+            out = []
+            for f in self.ANCHOR_V2_FIELDS:
+                v = row.get(f)
+                if v is None:
+                    out.append(None)
+                elif f.endswith("_qty") or f == "max_bet":
+                    out.append(float(round(float(v))))
+                else:
+                    out.append(round(float(v), 6))
+            return tuple(out)
+
+        n = 0
+        for row in rows:
+            line = row.get("line")
+            sign = row.get("sign")
+            if not sign:
+                continue
+            new = value(row)
+            if all(v is None for v in new):
+                continue
+            last = self.conn.execute(
+                "SELECT id, bid, offer, bid_qty, offer_qty, odds, max_bet, last_seen_at "
+                "FROM oddset_anchor_v2_quote WHERE match_id=? AND source=? AND market=? "
+                "AND line IS ? AND sign=? ORDER BY id DESC LIMIT 1",
+                (match_id, source, market, line, sign)).fetchone()
+            if last is not None and tuple(last[f] for f in self.ANCHOR_V2_FIELDS) == new:
+                if at > last["last_seen_at"]:
+                    self.conn.execute("UPDATE oddset_anchor_v2_quote SET last_seen_at=? "
+                                      "WHERE id=?", (at, last["id"]))
+                continue
+            self.conn.execute(
+                "INSERT INTO oddset_anchor_v2_quote (match_id, source, market, line, sign, "
+                "bid, offer, bid_qty, offer_qty, odds, max_bet, observed_at, last_seen_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (match_id, source, market, line, sign, *new, at, at))
+            n += 1
+        return n
 
     def oddset_save_sharp_alt(self, match_id: str, market: str,
                               pairs: list[dict], at: str) -> int:

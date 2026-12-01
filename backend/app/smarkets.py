@@ -117,6 +117,14 @@ def _decimal(price: Optional[float]) -> Optional[float]:
     return round(10000.0 / float(price), 4)
 
 
+def _depth(book: dict) -> Optional[dict]:
+    try:
+        from .anchor_v2 import smarkets_depth
+        return smarkets_depth(book)
+    except Exception:  # noqa: BLE001 — underlaget får aldrig fälla 1X2-ankaret
+        return None
+
+
 def _split_name(name: str) -> tuple[str, str]:
     for sep in (" vs ", " v ", " - "):
         if sep in name:
@@ -276,9 +284,12 @@ class Smarkets:
                 event = by_event.get(market.get("event_id"))
                 if not event or len(signs) != 3:
                     continue
-                mid, back, lay = {}, {}, {}
+                mid, back, lay, depth = {}, {}, {}, {}
                 for sign, contract_id in signs.items():
                     book = quotes.get(str(contract_id)) or {}
+                    # anchor-v2-underlag (förregistrerat, inte aktivt): bokens topp
+                    # med volym, för spread-tak och microprice.
+                    depth[sign] = _depth(book)
                     bids = book.get("bids") or []
                     offers = book.get("offers") or []
                     # bästa bid = högsta pris; bästa offer = lägsta pris
@@ -294,7 +305,7 @@ class Smarkets:
                 out.append({
                     "id": event["id"], "home": home, "away": away,
                     "start": _iso(event.get("start_datetime")),
-                    "odds": mid, "back": back, "lay": lay,
+                    "odds": mid, "back": back, "lay": lay, "depth": depth,
                     # None = ingen läsbar Ö/U-bok; "error" = Ö/U-anropet föll
                     # (1X2 står kvar, frånvaro får då inte markeras).
                     "ou": (ou_by_event.get(event["id"])

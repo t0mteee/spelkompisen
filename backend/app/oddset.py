@@ -671,6 +671,38 @@ def _observe_pair_markets(store: Storage, mid: str, source: str,
     return n
 
 
+def _anchor_v2_smarkets(store: Storage, match_id: str, depth: Optional[dict],
+                        at: str, report: Optional[dict] = None) -> int:
+    """anchor-v2-underlag (förregistrerat, INTE aktivt): Smarkets orderbokstopp per
+    tecken. Ett fel här får aldrig fälla insamlingen av anchor-v1."""
+    if not depth:
+        return 0
+    try:
+        rows = [{"sign": sign, **side} for sign, side in depth.items() if side]
+        return store.anchor_v2_save_quotes(match_id, "smarkets", "1x2", rows, at)
+    except Exception as exc:  # noqa: BLE001
+        if report is not None:
+            report.setdefault("errors", []).append(f"anchor-v2 smarkets {match_id}: {exc}")
+        return 0
+
+
+def _anchor_v2_sbobet(store: Storage, match_id: str, ah: Optional[list], at: str) -> int:
+    """anchor-v2-underlag: SBOBET:s ALLA AH-linor med max_bet (anchor-v1 sparar bara
+    huvudlinan). Fel sväljs: huvudlinan är det som räknas idag."""
+    if not ah:
+        return 0
+    try:
+        rows = []
+        for item in ah:
+            for sign in ("H", "A"):
+                if item.get(sign):
+                    rows.append({"line": item.get("line"), "sign": sign, "odds": item[sign],
+                                 "max_bet": item.get("max_bet")})
+        return store.anchor_v2_save_quotes(match_id, "sbobet", "ah", rows, at)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _collect_sbobet(store: Storage, league: str, pages: list[dict],
                     cands: list[dict], resolver, report: dict,
                     present: Optional[set] = None) -> tuple[int, int]:
@@ -708,6 +740,7 @@ def _collect_sbobet(store: Storage, league: str, pages: list[dict],
                 present.add((ex["id"], "sbobet", "1x2"))
         else:
             store.oddset_mark_market_unavailable(ex["id"], "sbobet", "1x2")
+        _anchor_v2_sbobet(store, ex["id"], e.get("ah"), observed)
         line = sbobet.main_line(e.get("ah") or [])
         if line:
             saved += store.oddset_save_market(
@@ -1331,6 +1364,7 @@ def collect(store: Storage, leagues: Optional[list[dict]] = None,
                     rows_saved += store.oddset_save_odds(
                         ex["id"], "smarkets", e["odds"], anchor_at)
                     present.add((ex["id"], "smarkets", "1x2"))   # 1X2-ankaret
+                    _anchor_v2_smarkets(store, ex["id"], e.get("depth"), anchor_at, report)
                     # Ö/U (2026-11-06): referens för poolens visning; inget
                     # ankare (ANCHOR_BY_MARKET saknar ou), aldrig en bok.
                     if e.get("ou"):
