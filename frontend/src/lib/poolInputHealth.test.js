@@ -16,6 +16,12 @@ test('prioritera odds från båda källorna, sedan sharp, SvS och Ö/U', () => {
   assert.match(poolInputTitle({ ...health, missing_sharp: 0 }), /Ö\/U-underlag/)
 })
 
+test('avstängd Pinnacle ger en lugn underlagsrad, ingen Pinnacle-varning', () => {
+  const info = { ...health, level: 'info', pinnacle_enabled: false, reference_1x2: 5, missing_total: 2 }
+  assert.equal(poolInputTitle(info), 'Underlag: SvS 1X2 + Kambis Ö/U · referens Smarkets/SBOBET 5/8 · Ö/U saknas i 2')
+  assert.doesNotMatch(poolInputTitle({ ...info, missing_total: 0 }), /Pinnacle|Ö\/U saknas/)
+})
+
 test('granskningsunderlaget bevarar exakt produkt, omgång, tid och matcher', () => {
   const text = poolReviewText(health, 'Systembygget')
   assert.match(text, /topptipsetstryk · omgång 981 · Systembygget/)

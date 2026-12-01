@@ -19,7 +19,7 @@ import {
 import { LabbV3 } from './labb/LabbV3.jsx'
 import { BeslutView } from './beslut/BeslutView.jsx'
 import { Big9View } from './big9/Big9View.jsx'
-import { inboxSummary } from './lib/inbox.js'
+import { inboxSummary, splitInbox } from './lib/inbox.js'
 import { AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel, BombenView, OddsetView, Legend, Collection, LoadingState, ErrorState, ErrBoundary, STRATEGIES, BUDGET_STOPS, SYSTEM_BASE, SYSTEM_SVS, FAMILY, kr, fmtClose, PlayRec, oddsetBestValue } from './App.jsx'
 import { beginRequest, payoutMatchesSelection, requestIsCurrent, uniqueDraws } from './poolSelection.js'
 import { projectionBasisText } from './playRec.js'
@@ -34,6 +34,7 @@ const VIEWS = [
   { id: 'live', label: 'Live', icon: '🔴' },
   { id: 'pool', label: 'Poolspel', icon: '🎟️' },
   { id: 'oddset', label: 'Oddset', icon: '⚡' },
+  { id: 'beslut', label: 'Beslut', icon: '📨' },
   { id: 'historik', label: 'Historik', icon: '🗄' },
   { id: 'labb', label: 'Labb', icon: '🔬' },
 ]
@@ -267,99 +268,50 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
           <button type="button" className="primary" onClick={() => openBeslut()}>Öppna beslut</button>
         </div>
       )}
-      {serverErrors.length > 0 && (
-        <div className="v3alert" role="alert">
-          <b>⚠️ Driften behöver tillsyn</b>
-          {serverErrors.slice(0, 4).map((issue, i) => (
-            <span key={`${issue.kind}-${issue.key || i}`}>
-              {kindLabel(issue.kind)}: {serverIssueText(issue)}
-            </span>
-          ))}
-          {serverErrors.length > 4 && <span>+{serverErrors.length - 4} ytterligare fel</span>}
-        </div>
-      )}
-      {serverWarnings.length > 0 && (
-        <details className="v3notice">
-          <summary>{serverNoticeSummary(serverWarnings)}</summary>
-          <ul>
-            {serverWarnings.map((issue, i) => (
-              <li key={`${issue.kind}-${issue.key || i}`}>
-                <b>{kindLabel(issue.kind)}</b>
-                <span>{serverIssueText(issue)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {vaktNotes.length > 0 && (
-        <details className="v3notice">
-          <summary>{vaktNotesSummary(health.vakt)}</summary>
-          <ul>
-            {vaktNotes.map((note, i) => (
-              <li key={`${note.kind}-${note.key || i}`}>
-                <b>{kindLabel(note.kind)}</b>
-                <span>{serverIssueText(note)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {poolErrors.length > 0 && (
-        <div className="v3alert" role="alert">
-          <b>⚠️ Poolinsamlingen behöver tillsyn</b>
-          {poolErrors.slice(0, 4).map((issue, i) => (
-            <span key={`${issue.product}-${issue.kind}-${issue.draw_number || i}`}>
-              {issue.product}{issue.draw_number ? ` omg ${issue.draw_number}` : ''}: {issue.message}
-            </span>
-          ))}
-          {poolErrors.length > 4 && <span>+{poolErrors.length - 4} ytterligare fel</span>}
-        </div>
-      )}
-      {poolCurrent.length > 0 && (
-        <details className="v3notice">
-          <summary>{poolNoticeSummary(poolCurrent)}</summary>
-          <ul>
-            {poolCurrent.map((issue, i) => (
-              <li key={`${issue.product}-${issue.kind}-${issue.draw_number || i}`}>
-                <b>{poolIssueLabel(issue)}</b>
-                <span>{issue.message}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {poolHistory.length > 0 && (
-        <details className="v3notice">
-          <summary>Historisk testdata saknas – dagens insamling fungerar</summary>
-          <ul>
-            {poolHistory.map((issue, i) => (
-              <li key={`${issue.product}-${issue.kind}-${issue.draw_number || i}`}>
-                <b>{poolIssueLabel(issue)}</b>
-                <span>{issue.message}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {v22Issues.length > 0 && (
-        <div className="v3alert" role="alert">
-          <b>⚠️ V2.2-insamlingen behöver tillsyn</b>
-          {v22Issues.map((issue, i) => (
-            <span key={`${issue.kind}-${i}`}>{issue.message}</span>
-          ))}
-        </div>
-      )}
-      {oddsetIssues.length > 0 && (
-        <div className="v3alert" role="alert">
-          <b>⚠️ Oddset-/liveinsamlingen är tyst eller felar</b>
-          {oddsetIssues.slice(0, 4).map((issue, i) => (
-            <span key={`${issue.source}-${issue.kind}-${i}`}>
-              {issue.source}: {issue.message}
-            </span>
-          ))}
-          {oddsetIssues.length > 4 && <span>+{oddsetIssues.length - 4} ytterligare</span>}
-        </div>
-      )}
+      {/* Statusraden (WP-F 2026-12-01): förr upp till nio staplade rutor. Nu EN larmruta för
+          det som behöver tillsyn nu, och EN ihopfälld rad för allt som bara är information. */}
+      {(() => {
+        const acute = [
+          ...serverErrors.map((issue, i) => ({ key: `s-${issue.kind}-${issue.key || i}`, area: 'Driften',
+            text: `${kindLabel(issue.kind)}: ${serverIssueText(issue)}` })),
+          ...poolErrors.map((issue, i) => ({ key: `p-${issue.product}-${issue.kind}-${issue.draw_number || i}`, area: 'Poolinsamlingen',
+            text: `${issue.product}${issue.draw_number ? ` omg ${issue.draw_number}` : ''}: ${issue.message}` })),
+          ...v22Issues.map((issue, i) => ({ key: `v-${issue.kind}-${i}`, area: 'V2.2-insamlingen', text: issue.message })),
+          ...oddsetIssues.map((issue, i) => ({ key: `o-${issue.source}-${issue.kind}-${i}`, area: 'Oddset/live',
+            text: `${issue.source}: ${issue.message}` })),
+        ]
+        const notes = [
+          ...serverWarnings.map((issue, i) => ({ key: `sw-${issue.kind}-${issue.key || i}`, label: kindLabel(issue.kind), text: serverIssueText(issue) })),
+          ...vaktNotes.map((note, i) => ({ key: `vn-${note.kind}-${note.key || i}`, label: kindLabel(note.kind), text: serverIssueText(note) })),
+          ...poolCurrent.map((issue, i) => ({ key: `pc-${issue.product}-${issue.kind}-${issue.draw_number || i}`, label: poolIssueLabel(issue), text: issue.message })),
+          ...poolHistory.map((issue, i) => ({ key: `ph-${issue.product}-${issue.kind}-${issue.draw_number || i}`, label: poolIssueLabel(issue), text: `Historisk testdata: ${issue.message}` })),
+        ]
+        const summaries = [
+          serverWarnings.length ? serverNoticeSummary(serverWarnings) : null,
+          vaktNotes.length ? vaktNotesSummary(health.vakt) : null,
+          poolCurrent.length ? poolNoticeSummary(poolCurrent) : null,
+          poolHistory.length ? 'historisk testdata saknas' : null,
+        ].filter(Boolean)
+        return <>
+          {acute.length > 0 && (
+            <div className="v3alert" role="alert">
+              <b>⚠️ Behöver tillsyn ({acute.length})</b>
+              {acute.slice(0, 5).map((a) => <span key={a.key}><em>{a.area}</em> · {a.text}</span>)}
+              {acute.length > 5 && <span>+{acute.length - 5} ytterligare</span>}
+            </div>
+          )}
+          {notes.length > 0 && (
+            <details className="v3notice">
+              <summary>ℹ {notes.length} {notes.length === 1 ? 'notering' : 'noteringar'} · {summaries.join(' · ')}</summary>
+              <ul>
+                {notes.map((n) => (
+                  <li key={n.key}><b>{n.label}</b><span>{n.text}</span></li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      })()}
       {/* Toppraden har egna kolumnbredder: spelstoppen staplas en per rad och
           behöver bara en smal spalt, vilket ger värde- och rörelselistorna
           plats för liga, avspark och pris på samma rad. */}
@@ -1024,7 +976,8 @@ function PoolV3() {
               <BuilderGuide />
               <p className="hint">Värdevikten är låst på {BUILDER_VALUE_WEIGHT} %:
                 balans mellan träffchans och utdelningsvärde.</p>
-              {sys && <PoolInputWarning key={`built:${product}:${draw}:${sys.input_health?.analysis_fetched_at}`}
+              {/* Samma underlag visas redan över analysen; bygget får en egen ruta bara när den varnar. */}
+              {sys && sys.input_health?.level !== 'info' && <PoolInputWarning key={`built:${product}:${draw}:${sys.input_health?.analysis_fetched_at}`}
                 health={sys.input_health} scope="Systembygget" compact />}
               {sys?.complementary?.available && sys.complementary.system && (
                 <>
@@ -1149,10 +1102,34 @@ export default function AppV3() {
   // localStorage (återinför inte `svs_v3_view`).
   const [route, setRoute] = useState(() => parseRoute(window.location.hash))
   useEffect(() => {
+    // hashchange fångar också länkar och handskrivna hash-byten (popstate räcker inte överallt).
     const onPop = () => setRoute(parseRoute(window.location.hash))
     window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
+    window.addEventListener('hashchange', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      window.removeEventListener('hashchange', onPop)
+    }
   }, [])
+  // Sifferbadge på Beslut-fliken: väntande beslut och förslag. Hämtas vid start, vid
+  // flikbyte och när sidan blir synlig igen (ingen polling i bakgrunden).
+  const [pending, setPending] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const refresh = () => {
+      if (document.hidden) return
+      get('/api/spelai/inbox')
+        .then((data) => {
+          if (!alive) return
+          const { beslut, forslag } = splitInbox(data?.poster)
+          setPending(beslut.length + forslag.length)
+        })
+        .catch(() => { /* badgen är bara en hint */ })
+    }
+    refresh()
+    document.addEventListener('visibilitychange', refresh)
+    return () => { alive = false; document.removeEventListener('visibilitychange', refresh) }
+  }, [route.view])
   const navigate = (next, { replace = false, back = false } = {}) => {
     const hash = formatRoute(next)
     const depth = window.history.state?.spk || 0
@@ -1197,6 +1174,9 @@ export default function AppV3() {
             <button key={v.id} className={view === v.id ? 'on' : ''}
               onClick={() => (v.id === 'oddset' ? openOddset(null) : go(v.id))}>
               <span aria-hidden="true">{v.icon}</span> {v.label}
+              {v.id === 'beslut' && pending > 0 && (
+                <span className="v3nav-badge" aria-label={`${pending} väntar`}>{pending}</span>
+              )}
             </button>
           ))}
         </nav>

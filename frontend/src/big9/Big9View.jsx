@@ -16,6 +16,7 @@ import {
   ratioClass, emptyCoupon, toggleCell, couponFromSystem, restoreCoupon, couponStats, smallPct, oneIn,
 } from '../lib/big9.js'
 import { EmptyState, ErrorState, LoadingState } from '../components/ui.jsx'
+import { copyText, downloadText } from '../lib/clipboard.js'
 
 const ATG_URL = 'https://www.atg.se/sport/big9'
 const SHOW_ROWS = 20
@@ -35,9 +36,7 @@ function OwnCoupon({ round, coupon, setCoupon, system }) {
   const stats = couponStats(round.matches, coupon, round.row_price)
   const text = couponText({ matches: round.matches }, coupon)
   const change = (next) => { setCoupon(next); setCopied(false) }
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true) } catch { setCopied(false) }
-  }
+  const copy = async () => { setCopied((await copyText(text)) ? true : 'fel') }
   const picked = stats.sizes.some(Boolean)
   return (
     <section className="big9-own">
@@ -111,7 +110,7 @@ function OwnCoupon({ round, coupon, setCoupon, system }) {
           <p className="big9-hint">På atg.se/sport/big9: välj <b>Spela enskilda utfall</b> och markera
             de valda rutorna: <b>{systemFormula(coupon).text}</b> à {round.row_price.toFixed(2).replace('.', ',')} kr.</p>
           <div className="big9-actions">
-            <button className="big9-btn" onClick={copy}>{copied ? 'Kopierat ✓' : 'Kopiera kupongen'}</button>
+            <button className="big9-btn" onClick={copy}>{copied === 'fel' ? 'Kunde inte kopiera' : copied ? 'Kopierat ✓' : 'Kopiera kupongen'}</button>
           </div>
         </>
       )}
@@ -233,15 +232,8 @@ function SystemResult({ system, onEdit }) {
   const [copied, setCopied] = useState(false)
   const coupon = couponText(system)
   const rows = rowsText(system.rows)
-  const copy = async (text) => {
-    try { await navigator.clipboard.writeText(text); setCopied(true) } catch { setCopied(false) }
-  }
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([rows], { type: 'text/plain' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = fileName(system.product, system.serial); a.click()
-    URL.revokeObjectURL(url)
-  }
+  const copy = async (text) => { setCopied((await copyText(text)) ? true : 'fel') }
+  const download = () => downloadText(fileName(system.product, system.serial), rows)
   const pick = (next) => { setMode(next); setCopied(false) }
   return (
     <div className="big9-result">
@@ -267,7 +259,7 @@ function SystemResult({ system, onEdit }) {
         <>
           <textarea className="big9-text" readOnly value={coupon} rows={Math.min(16, system.matches.length + 2)} />
           <div className="big9-actions">
-            <button className="big9-btn" onClick={() => copy(coupon)}>{copied ? 'Kopierat ✓' : 'Kopiera kupongen'}</button>
+            <button className="big9-btn" onClick={() => copy(coupon)}>{copied === 'fel' ? 'Kunde inte kopiera' : copied ? 'Kopierat ✓' : 'Kopiera kupongen'}</button>
             <button className="big9-btn" onClick={download}>Ladda ned raderna (.txt)</button>
           </div>
           <p className="big9-hint">En rad per match med rutorna att markera under Spela

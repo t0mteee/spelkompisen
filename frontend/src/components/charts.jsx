@@ -69,13 +69,18 @@ export function MiniChart({ sign, pts, color }) {
 }
 export function MovementChart({ product, drawNumber, eventNumber }) {
   const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const key = `${product}/${drawNumber}/${eventNumber}`
   useEffect(() => {
     let on = true
     fetch(`/api/history?product=${product}&draw=${drawNumber}&event=${eventNumber}`)
-      .then((r) => r.json()).then((d) => { if (on) setData(d) })
+      .then((r) => { if (!r.ok) throw new Error(`status ${r.status}`); return r.json() })
+      .then((d) => { if (on) setData(d) })
+      .catch((e) => { if (on) setError({ key, message: e.message || 'okänt fel' }) })  // fastnade förr i "Hämtar…"
     return () => { on = false }
   }, [product, drawNumber, eventNumber])
 
+  if (error?.key === key && !data) return <div className="loading">Historiken kunde inte hämtas ({error.message}).</div>
   if (!data) return <div className="loading">Hämtar historik…</div>
   const colors = { '1': '#4aa3df', X: '#aab3bf', '2': '#e0853b' }
   const bySign = { '1': [], X: [], '2': [] }

@@ -14,8 +14,17 @@ export function fmtTs(t) {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 // behåll bara förändringspunkter (hoppa över upprepade identiska odds)
+// Spelstopp som "MM-DD HH:MM" i svensk tid. Förr skars strängen (`slice(5, 16)`), vilket
+// bara blev rätt när källan råkade skriva svensk offset; en UTC-tid (`Z`) visades 1–2 h fel.
+const STOCKHOLM = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Stockholm', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
 export function fmtClose(iso) {
-  return iso ? iso.slice(5, 16).replace('T', ' ') : ''
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(5, 16).replace('T', ' ')
+  const part = Object.fromEntries(STOCKHOLM.formatToParts(d).map((x) => [x.type, x.value]))
+  return `${part.month}-${part.day} ${part.hour}:${part.minute}`
 }
 export function fmtFetched(iso) {
   if (!iso) return '–'

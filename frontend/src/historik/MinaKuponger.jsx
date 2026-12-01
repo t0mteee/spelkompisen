@@ -46,6 +46,7 @@ export function MinaKuponger({ openCoupon = null, onOpenCoupon, onCloseCoupon })
   const { data, error, reload } = usePlayedCoupons()
   const [filters, setFilters] = useState(readFilters)
   const [showImport, setShowImport] = useState(false)
+  const [forgetError, setForgetError] = useState(null)
   const setFilter = (key, value) => setFilters((current) => {
     const next = { ...current, [key]: value }
     try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(next)) } catch { /* ok */ }
@@ -60,8 +61,24 @@ export function MinaKuponger({ openCoupon = null, onOpenCoupon, onCloseCoupon })
   const shown = filterCoupons(all, filters)
   const sum = summarizeCoupons(shown)
   const detail = openCoupon != null ? all.find((c) => c.id === openCoupon) : null
+  // Att glömma en kupong tar bort den ur bokföringen: kräv bekräftelse och visa felet
+  // i stället för att tyst stänga (förr kontrollerades inte svaret alls).
   const forget = async (id) => {
-    await fetch(`/api/pool/played/${id}`, { method: 'DELETE' })
+    const c = all.find((x) => x.id === id)
+    const label = c ? `${PRODUCT_LABEL[c.product] || c.product} ${c.draw_number}` : 'kupongen'
+    if (!window.confirm(`Glömma ${label}? Den tas bort ur dina kuponger och går inte att ångra.`)) return
+    setForgetError(null)
+    try {
+      const res = await fetch(`/api/pool/played/${id}`, { method: 'DELETE' })
+      if (!res.ok) {
+        let detail = null
+        try { detail = (await res.json()).detail } catch { /* ingen detail */ }
+        throw new Error(detail || `kunde inte ta bort (${res.status})`)
+      }
+    } catch (e) {
+      setForgetError(e.message)
+      return
+    }
     onCloseCoupon?.()
     reload()
   }
@@ -157,6 +174,7 @@ export function MinaKuponger({ openCoupon = null, onOpenCoupon, onCloseCoupon })
                 )} />}
         </>}
       </div>
+      {forgetError && <p className="v3beslut-error" role="alert">Kupongen glömdes inte: {forgetError}</p>}
       {detail && (
         <PlayedCouponDetail key={detail.id} coupon={detail} onClose={() => onCloseCoupon?.()}
           onForget={detail.settled_at ? null : () => forget(detail.id)} />

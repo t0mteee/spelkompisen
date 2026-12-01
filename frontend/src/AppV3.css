@@ -145,6 +145,10 @@
   border-radius: 999px; padding: 5px 13px; font-weight: 700; cursor: pointer;
 }
 .v3nav button:hover { color: var(--text); }
+.v3nav-badge {
+  display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 5px; border-radius: 999px;
+  background: var(--orange); color: #111; font-size: 10.5px; font-weight: 600; line-height: 16px; text-align: center;
+}
 .v3nav button.on {
   color: var(--v3acc); border-color: var(--v3acc-dim);
   background: color-mix(in srgb, var(--v3acc) 10%, transparent);
@@ -281,6 +285,11 @@
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
 }
 .v3beslut-error { margin: 0; color: #e88a91; font-size: 12px; }
+.v3beslut-klartext { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; font-size: 12px; }
+.v3beslut-klartext dt { color: var(--muted); }
+.v3beslut-klartext dd { margin: 0; color: var(--text); }
+.v3beslut-foljd { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); font-weight: 400; }
+.v3beslut-confirm { grid-column: 1 / -1; margin: 0; font-size: 11.5px; color: #f0b860; }
 .v3beslut-deploy { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--panel2); font-size: 12px; color: var(--muted); }
 .v3beslut-deploy p { margin: 0; }
 .v3beslut-deploy code { color: var(--text); }
@@ -1206,3 +1215,15 @@
 @media (max-width: 760px) {
   .big9-pickbtn { min-width: 38px; padding: 3px 1px; }
 }
+
+/* Lugn underlagsrad (info): ersätter larmrutan när inget behöver göras. */
+.pool-input-chip {
+  margin: 0 0 10px; padding: 4px 10px; border-radius: 999px; display: inline-block; max-width: 100%;
+  font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); background: var(--panel2);
+  overflow-wrap: anywhere;
+}
+
+/* Liverättning på mobil: en kupong i taget (K1/K2/K3). */
+.lv-pick { display: flex; gap: 6px; margin: 0 0 6px; }
+.lv-pick button { min-width: 44px; min-height: 32px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); }
+.lv-pick button.on { color: var(--text); border-color: color-mix(in srgb, var(--orange) 70%, var(--line)); }

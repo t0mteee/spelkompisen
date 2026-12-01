@@ -50,17 +50,51 @@ function SignChips({ match, counts }) {
   if (!signs.length) return <span className="v3hint">–</span>
   return (
     <span className="lv-signs">
-      {signs.map((s) => (
-        <span key={s} className={`lv-sign ${signClass(match, s)}`}
-          title={`${counts[s]} ${counts[s] === 1 ? 'rad' : 'rader'} med ${s}`}>{s}</span>
-      ))}
+      {signs.map((s) => {
+        const cls = signClass(match, s)
+        // Symbol bredvid färgen: rött/grönt räcker inte för den som är färgblind.
+        const mark = cls === 'hit' ? '✓' : cls === 'miss' ? '✗' : ''
+        return (
+          <span key={s} className={`lv-sign ${cls}`}
+            title={`${counts[s]} ${counts[s] === 1 ? 'rad' : 'rader'} med ${s}`}>{s}{mark && <span aria-label={cls === 'hit' ? 'rätt' : 'fel'}>{mark}</span>}</span>
+        )
+      })}
     </span>
   )
 }
 
+// Smal skärm: med 2–3 kuponger blev lagnamnet ~28 px brett (390 px, 318 px fasta kolumner).
+// Där visas en kupong i taget med en väljare K1/K2/K3.
+const NARROW = '(max-width: 760px)'
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(NARROW).matches)
+  useEffect(() => {
+    const mq = window.matchMedia?.(NARROW)
+    if (!mq) return undefined
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener?.('change', on)
+    return () => mq.removeEventListener?.('change', on)
+  }, [])
+  return narrow
+}
+
 function MatchTable({ draw, coupons }) {
-  const shown = coupons.slice(0, 3)
+  const all = coupons.slice(0, 3)
+  const narrow = useNarrow()
+  const [pick, setPick] = useState(0)
+  const index = Math.min(pick, all.length - 1)
+  const shown = narrow && all.length > 1 ? [all[index]] : all
+  const label = (c) => (all.length > 1 ? `K${all.indexOf(c) + 1}` : 'Din')
   return (
+    <>
+    {narrow && all.length > 1 && (
+      <div className="lv-pick" role="group" aria-label="Visa kupong">
+        {all.map((c, i) => (
+          <button key={c.id} type="button" className={i === index ? 'on' : ''} aria-pressed={i === index}
+            onClick={() => setPick(i)} title={`Kupong #${c.id}${c.label ? ` · ${c.label}` : ''}`}>K{i + 1}</button>
+        ))}
+      </div>
+    )}
     <table className="lv-matches">
       <colgroup>
         <col className="c-n" /><col /><col className="c-tid" /><col className="c-sc" />
@@ -70,9 +104,9 @@ function MatchTable({ draw, coupons }) {
       <thead>
         <tr>
           <th>#</th><th>Match</th><th>Tid</th><th>Ställn.</th><th>Nu</th>
-          {shown.map((c, i) => (
+          {shown.map((c) => (
             <th key={c.id} title={`Kupong #${c.id}${c.label ? ` · ${c.label}` : ''}`}>
-              {shown.length > 1 ? `K${i + 1}` : 'Din'}</th>
+              {label(c)}</th>
           ))}
         </tr>
       </thead>
@@ -105,6 +139,7 @@ function MatchTable({ draw, coupons }) {
         ))}
       </tbody>
     </table>
+    </>
   )
 }
 

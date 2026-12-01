@@ -7,6 +7,12 @@ export function PoolInputWarning({ health, scope = 'Aktuell analys', compact = f
   const title = poolInputTitle(health)
   if (!title) return null
   const review = poolReviewText(health, scope)
+  // Info (t.ex. Pinnacle avstängd, bygget kör på SvS + Kambi): en rad, ingen larmruta.
+  if (health.level === 'info') {
+    return <p className="pool-input-chip" role="status" title={health.basis || undefined}>
+      <span aria-hidden="true">ℹ</span> {title}
+    </p>
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(review)
@@ -42,12 +48,11 @@ export function PoolInputWarning({ health, scope = 'Aktuell analys', compact = f
           ? `${m.reserve_total.label}: Ö/U ${m.reserve_total.line} · Över ${m.reserve_total.over_odds} / Under ${m.reserve_total.under_odds}. Observerat ${new Date(m.reserve_total.observed_at).toLocaleString('sv-SE')}. ${m.reserve_total.used_by_builder ? 'Styr X-skyddet (Pinnacle saknas).' : 'Visas som underlag; för gammal för X-skyddet.'}`
           : `Ö/U-reserv: ${m.reserve_total.status === 'source_error' ? 'källan kunde inte läsas' : 'inget färskt verifierat pris'}.`}</span>}
       </li>)}</ul>
-      <p>Visar underlaget för {scope.toLowerCase()}. Ett cachat Pinnacle-pris används bara om det
+      <p>Visar underlaget för {scope.toLowerCase()}. Ett cachat skarpt pris används bara om det
         är högst 90 min gammalt och länken inte tappats efter priset — annars står orsaken vid
-        matchen. SvS-oddsen är ingen färskhetsgaranti. Utan angiven orsak finns inget Pinnacle-pris
-        alls; tidigt i veckan kan det vara normalt.</p>
-      <button type="button" onClick={copy}>Kopiera för granskning</button>
-      <span role="status">{copyState === 'copied' ? ' Kopierat — klistra in till Codex eller Claude.'
+        matchen. SvS-oddsen är ingen färskhetsgaranti. Tidigt i veckan kan luckor vara normalt.</p>
+      <button type="button" onClick={copy}>Kopiera underlaget</button>
+      <span role="status">{copyState === 'copied' ? ' Kopierat.'
         : copyState === 'manual' ? ' Automatisk kopiering saknas här. Markera och kopiera texten nedan.' : ''}</span>
       <textarea ref={reportRef} readOnly value={review} rows={5}
         aria-label={`Granskningsunderlag · ${scope}`} />

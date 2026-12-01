@@ -1,3 +1,4 @@
+import { copyText, downloadText } from './lib/clipboard.js'
 import { selectionReason } from './lib/couponView.js'
 import { sharpPanelStatus } from './lib/sharpPanel.js'
 import { poolTotalParts, poolTotalTitle } from './lib/poolTotals.js'
@@ -586,10 +587,10 @@ function SystemView({ sys, matches, payouts, onRecalc, onUse, label = null,
           <span key={p.event_number} className="mf-m">
             <em>{p.event_number}</em> {p.signs.join('')}</span>
         ))}</span>
-        <button onClick={() => {
-          navigator.clipboard?.writeText(sys.picks.map((p) => `${p.event_number}: ${p.signs.join('')}`).join('\n'))
-          setMfCopied(true); setTimeout(() => setMfCopied(false), 2000)
-        }}>{mfCopied ? '✓ Kopierad' : 'Kopiera'}</button>
+        <button onClick={async () => {
+          const ok = await copyText(sys.picks.map((p) => `${p.event_number}: ${p.signs.join('')}`).join('\n'))
+          setMfCopied(ok ? true : 'fel'); setTimeout(() => setMfCopied(false), 2500)
+        }}>{mfCopied === 'fel' ? 'Kunde inte kopiera' : mfCopied ? '✓ Kopierad' : 'Kopiera'}</button>
         {rowsList && fullCombos > sys.num_rows && (
           <span className="hint"> · OBS: markerar du alla dessa tecken spelar du hela systemet
             ({fullCombos} rader). För den reducerade ({sys.num_rows} rader) – använd Egna rader-filen i kupongen.</span>
@@ -673,14 +674,6 @@ function egnaRaderHeader(product, draw) {
 function egnaRaderText(product, draw, rows) {
   return egnaRaderHeader(product, draw) + '\r\n'
     + rows.map((r) => 'E,' + r.join(',')).join('\r\n') + '\r\n'
-}
-function downloadText(filename, text) {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = filename
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 function egnaRaderFilename(product, draw) {
   const safeProduct = String(product || 'poolspel').replace(/[^a-z0-9_-]/gi, '-')
@@ -839,7 +832,7 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
     const txt = (pickRows && pickRows.length)
       ? pickRows.map((r) => r.join('')).join('\n')
       : matches.map((m) => `${m.event_number}. ${m.description}: ${(picks[m.event_number] || []).join('')}`).join('\n')
-    navigator.clipboard?.writeText(txt); setCopied(true); setTimeout(() => setCopied(false), 2000)
+    copyText(txt).then((ok) => { setCopied(ok ? true : 'fel'); setTimeout(() => setCopied(false), 2500) })
   }
   // Bokför att ANVÄNDAREN själv lämnat in kupongen. Lägger inga spel — den ger
   // facit per kupong (mot publicerad utdelning, inte kontrafaktisk utspädning)
@@ -1010,7 +1003,7 @@ function CouponPanel({ matches, picks, pickRows, payouts, product, draw, onClear
               ⬇ Bara filen ({nRows} rad{nRows === 1 ? '' : 'er'})
             </button>}
             <button onClick={copyCoupon} title={rowMode ? 'Kopierar alla rader, en per rad' : 'Kopierar valda tecken per match'}>
-              {copied ? '✓ Kopierad' : rowMode ? `Kopiera ${nRows} rader` : 'Kopiera kupong'}</button>
+              {copied === 'fel' ? 'Kunde inte kopiera' : copied ? '✓ Kopierad' : rowMode ? `Kopiera ${nRows} rader` : 'Kopiera kupong'}</button>
             {rowMode && pickRows.length > 0 && (
               <button className={playedStatus ? 'playedbtn on' : 'playedbtn'}
                 onClick={markPlayed} disabled={playedStatus === 'sparar'}
@@ -1222,9 +1215,9 @@ function BombenBuilder({ draw }) {
       .catch(() => { setSys(null); setBusy(false) })
   }
   const download = () => downloadText(`bomben_omg${draw}_egnarader.txt`, egnaRaderBombenText(sys.rows))
-  const copy = () => {
-    navigator.clipboard?.writeText(sys.rows.map((r) => r.join(' ')).join('\n'))
-    setCopied(true); setTimeout(() => setCopied(false), 2000)
+  const copy = async () => {
+    const ok = await copyText(sys.rows.map((r) => r.join(' ')).join('\n'))
+    setCopied(ok ? true : 'fel'); setTimeout(() => setCopied(false), 2500)
   }
   return (
     <div className="bbuild">
@@ -1251,17 +1244,17 @@ function BombenBuilder({ draw }) {
               <span key={u.event_number} className="bfill-m">
                 <em>{u.description}</em> hemma <b>{u.home_goals.join(' ')}</b> · borta <b>{u.away_goals.join(' ')}</b></span>
             ))}</span>
-            <button onClick={() => {
-              navigator.clipboard?.writeText(sys.used.map((u) => `${u.description}: hemmamål ${u.home_goals.join(' ')} | bortamål ${u.away_goals.join(' ')}`).join('\n'))
-              setMfCopied(true); setTimeout(() => setMfCopied(false), 2000)
-            }}>{mfCopied ? '✓ Kopierad' : 'Kopiera ifyllning'}</button>
+            <button onClick={async () => {
+              const ok = await copyText(sys.used.map((u) => `${u.description}: hemmamål ${u.home_goals.join(' ')} | bortamål ${u.away_goals.join(' ')}`).join('\n'))
+              setMfCopied(ok ? true : 'fel'); setTimeout(() => setMfCopied(false), 2500)
+            }}>{mfCopied === 'fel' ? 'Kunde inte kopiera' : mfCopied ? '✓ Kopierad' : 'Kopiera ifyllning'}</button>
             <span className="hint"> · Detta ger exakt {sys.num_rows} rader = {kr(sys.cost)} —
               samma som Egna rader-filen. (Bomben-kupongen markeras kolumnvis, så systemet är kolumnval.)</span>
           </div>
           <div className="svs-row">
             <a className="svs-link" href={egnaRaderUrl('bomben')} target="_blank" rel="noreferrer">▶ Externa systemspel ↗</a>
             <button onClick={download}>⬇ Egna rader-fil ({sys.num_rows} rader)</button>
-            <button onClick={copy}>{copied ? '✓ Kopierad' : 'Kopiera raderna'}</button>
+            <button onClick={copy}>{copied === 'fel' ? 'Kunde inte kopiera' : copied ? '✓ Kopierad' : 'Kopiera raderna'}</button>
           </div>
           <p className="hint">{sys.note} · OBS: Bombens filformat är inloggningsskyddat och kunde inte
             verifieras — rubriken är "Bomben" och raderna "E,2-1,1-1,0-2". Stämmer det inte vid uppladdning,

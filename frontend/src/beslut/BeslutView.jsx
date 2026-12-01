@@ -42,6 +42,9 @@ function InboxCard({ item, focused, onAnswered }) {
     }
   }
   const deploy = isDeploy(item) ? item.driftsattning : null
+  // Godkänn driftsättningen kör en produktionsdriftsättning: två steg, aldrig ett felklick.
+  const [confirmDeploy, setConfirmDeploy] = useState(false)
+  const klartext = item.klartext && typeof item.klartext === 'object' ? item.klartext : null
   return (
     <article id={`beslut-${item.id}`} className={`v3beslut${focused ? ' focus' : ''}`}>
       <div className="v3beslut-chips">
@@ -51,6 +54,13 @@ function InboxCard({ item, focused, onAnswered }) {
       </div>
       <h3>{item.rubrik}</h3>
       <p className="v3beslut-why">{item.varfor}</p>
+      {klartext && (
+        <dl className="v3beslut-klartext">
+          {klartext.vad && <><dt>Vad</dt><dd>{klartext.vad}</dd></>}
+          {klartext.paverkan && <><dt>Påverkan</dt><dd>{klartext.paverkan}</dd></>}
+          {klartext.utan_svar && <><dt>Om du inte svarar</dt><dd>{klartext.utan_svar}</dd></>}
+        </dl>
+      )}
       {deploy && (
         <div className="v3beslut-deploy">
           <p>Commit <code title={deploy.commit}>{deploy.commit.slice(0, 12)}</code> i agentens repo.
@@ -61,10 +71,21 @@ function InboxCard({ item, focused, onAnswered }) {
       )}
       {deploy ? (
         <div className="v3beslut-actions two">
-          <button type="button" className="primary" disabled={busy} onClick={() => send('0')}>
-            Godkänn driftsättningen
+          {confirmDeploy ? (
+            <button type="button" className="primary" disabled={busy}
+              onClick={() => { setConfirmDeploy(false); send('0') }}>
+              Ja, driftsätt nu
+            </button>
+          ) : (
+            <button type="button" className="primary" disabled={busy} onClick={() => setConfirmDeploy(true)}>
+              Godkänn driftsättningen…
+            </button>
+          )}
+          <button type="button" disabled={busy}
+            onClick={() => (confirmDeploy ? setConfirmDeploy(false) : send('1'))}>
+            {confirmDeploy ? 'Avbryt' : 'Avvisa'}
           </button>
-          <button type="button" disabled={busy} onClick={() => send('1')}>Avvisa</button>
+          {confirmDeploy && <p className="v3beslut-confirm" role="status">Driftsättningen startar direkt i agentens app. Tryck "Ja, driftsätt nu" för att bekräfta.</p>}
         </div>
       ) : decision ? (
         <div className="v3beslut-actions">
@@ -73,6 +94,7 @@ function InboxCard({ item, focused, onAnswered }) {
               className={index === rec ? 'primary' : ''}
               onClick={() => send(String(index))}>
               {index === rec ? 'Godkänn: ' : 'Välj: '}{alt.text}
+              {alt.foljd && <span className="v3beslut-foljd">{alt.foljd}</span>}
             </button>
           ))}
         </div>

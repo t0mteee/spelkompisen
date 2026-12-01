@@ -22,6 +22,10 @@ test('timeAgo ger relativ text utan att kasta', () => {
   assert.equal(typeof timeAgo(nyss), 'string')
   assert.equal(typeof timeAgo(null), 'string')
   assert.equal(typeof fmtClose('2026-09-05T13:59:00Z'), 'string')
+  assert.equal(fmtClose('2026-09-05T13:59:00Z'), '09-05 15:59')       // sommartid
+  assert.equal(fmtClose('2026-12-05T15:59:00+01:00'), '12-05 15:59')  // svensk offset oförändrad
+  assert.equal(fmtClose('2026-12-05T14:59:00Z'), '12-05 15:59')       // vintertid
+  assert.equal(fmtClose(null), '')
 })
 
 test('bookChangedTitle: bokens ändringstid per tecken, tomt utan underlag', () => {

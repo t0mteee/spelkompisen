@@ -3,6 +3,12 @@ const SOURCES = { odds: 'SvS-odds', sharp: 'Pinnacle-odds', streck: 'folkets str
 export function poolInputTitle(health) {
   if (!health || health.level === 'ok') return null
   if (health.missing_all > 0) return `Kompletta 1X2-odds saknas från båda källorna i ${health.missing_all}/${health.n_matches} matcher`
+  if (health.level === 'info' && health.pinnacle_enabled === false) {
+    // Pinnacle avstängd (nattpasset 2026-11-30): ingen varning, bara vad bygget kör på.
+    const ref = `referens Smarkets/SBOBET ${health.reference_1x2 || 0}/${health.n_matches}`
+    const ou = health.missing_total > 0 ? ` · Ö/U saknas i ${health.missing_total}` : ''
+    return `Underlag: SvS 1X2 + Kambis Ö/U · ${ref}${ou}`
+  }
   if (health.level === 'info') {
     // pool-reference-v1: Pinnacle saknas men varje sådan match har Smarkets/SBOBET.
     return `Pinnacle spärrad — Smarkets/SBOBET som referens i ${health.reference_1x2}/${health.n_matches} matcher`
