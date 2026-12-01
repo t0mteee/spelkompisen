@@ -833,6 +833,25 @@ class SystemDetailTests(unittest.TestCase):
         self.assertEqual("2026-08-01T11:45:00Z",
                          event["market_observed_at"])
 
+    def test_x_skyddets_granskning_faller_tillbaka_pa_svs_utan_pinnacle(self):
+        # Pinnacle spärrad: inga sharp_snapshots. Byggaren skyddar på SvS fair X
+        # (_selection_probability); granskningen visade förr alltid protected=False.
+        for sign, odds in (("1", 2.66), ("X", 2.99), ("2", 3.16)):
+            self.store.conn.execute(
+                "INSERT INTO snapshots (product,draw_number,event_number,sign,"
+                "streck,odds,fetched_at) VALUES ('topptipset',77,1,?,30,?,"
+                "'2026-08-01T11:45:00Z')", (sign, odds))
+        self.store.conn.execute(
+            "INSERT INTO sharp_total_snapshots (product,draw_number,"
+            "event_number,line,over_odds,under_odds,fetched_at) VALUES "
+            "('topptipset',77,1,2.0,1.95,1.95,'2026-08-01T11:50:00Z')")
+        self.store.conn.commit()
+        detail = pool_system_ledger.system_detail(
+            self.store, "topptipset", 77, "m20", pool_system_ledger.CHAMPION_KEY)
+        risk = detail["events"][0]["draw_risk"]
+        self.assertGreater(risk["x_probability"], 0.30)
+        self.assertTrue(risk["protected"])
+
     def test_detaljen_visar_exakt_total_fore_frysning_och_x_skydd(self):
         for sign, odds in (("1", 2.66), ("X", 2.99), ("2", 3.16)):
             self.store.conn.execute(

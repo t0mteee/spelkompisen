@@ -133,6 +133,10 @@ def _power_probs(inv: dict[str, float]) -> dict[str, float]:
     Tar bort overround OCH korrigerar favorit/longshot-bias (longshots är
     systematiskt överprisade i 1X2). Empiriskt bättre kalibrerad än rak
     proportionell normalisering (Clarke m.fl.; power/Shin vinner i utvärderingar)."""
+    # OBS (granskningen 2026-11-30): vid underround (börsens mid, sum(1/odds) < 1)
+    # stannar k vid 1 och resultatet blir proportionell normering. Det är så
+    # anchor-v1 och körande versioner räknar och får inte ändras här; den
+    # rättade varianten är `power_probs_v2` för nya versioner.
     lo, hi = 1.0, 10.0
     for _ in range(60):                      # bisektion, konvergerar snabbt
         k = (lo + hi) / 2
@@ -144,6 +148,30 @@ def _power_probs(inv: dict[str, float]) -> dict[str, float]:
     k = (lo + hi) / 2
     raw = {s: v ** k for s, v in inv.items()}
     tot = sum(raw.values())                  # normera bort sista lilla resten
+    return {s: v / tot for s, v in raw.items()}
+
+
+POWER_V2_VERSION = "power-devig-v2"
+
+
+def power_probs_v2(inv: dict[str, float]) -> dict[str, float]:
+    """Power-devig som även klarar underround (nattpasset 2026-11-30, WP-E).
+
+    Overround: identisk med `_power_probs` (k ∈ [1, 10]). Underround: k ∈ [0,05, 1]
+    så att sum((1/odds)^k) = 1 på riktigt, i stället för tyst proportionell normering.
+    Bara för NYA förregistrerade versioner — körande versioner använder `_power_probs`."""
+    if sum(inv.values()) >= 1.0:
+        return _power_probs(inv)
+    lo, hi = 0.05, 1.0
+    for _ in range(60):
+        k = (lo + hi) / 2
+        if sum(v ** k for v in inv.values()) > 1.0:
+            lo = k
+        else:
+            hi = k
+    k = (lo + hi) / 2
+    raw = {s: v ** k for s, v in inv.items()}
+    tot = sum(raw.values())
     return {s: v / tot for s, v in raw.items()}
 
 

@@ -1304,11 +1304,16 @@ def system_detail(store: Storage, product: str, draw_number: int,
         ]
         if frozen_total and frozen_total.get("observed_at"):
             observed.append(frozen_total["observed_at"])
+        # Samma bas som byggarens `_selection_probability`: skarpt pris först, annars
+        # SvS fair. Förr lästes bara Pinnacle, så utan Pinnacle (spärrad sedan
+        # 2026-11-05) visade granskningen alltid protected = False (nattpasset WP-E).
+        x_prob = (_normalize_odds({
+            sign: frozen_sharp.get(sign, {}).get("odds") for sign in ("1", "X", "2")
+        }).get("X") or _normalize_odds({
+            sign: frozen_signs.get(sign, {}).get("odds") for sign in ("1", "X", "2")
+        }).get("X") or 0.0)
         risk_audit = draw_risk_values(
-            (_normalize_odds({
-                sign: frozen_sharp.get(sign, {}).get("odds")
-                for sign in ("1", "X", "2")
-            }).get("X") or 0.0),
+            x_prob,
             frozen_total.get("line") if frozen_total else None,
         )
         risk_audit["applied"] = draw_risk_applied
