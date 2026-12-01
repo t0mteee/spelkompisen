@@ -19,19 +19,42 @@ bantningen 2026-09-02) — läs den när du undrar VARFÖR, inte varje session.
 
 ## Stående regler ur lägesbeskrivningen
 
+**Regeländringar 2026-12-01 (Saman, nattpasset 2026-11-30):**
+
+- **"Pinnacle" som krav läses "aktivt marknadsankare".** Där en regel kräver Pinnacle
+  (färskhet, bekräftelse, sharp-underlag, referens) gäller i stället det aktiva ankaret
+  per marknad i den signalversion som körs (`oddset_value.ANCHOR_BY_MARKET`; i anchor-v1
+  Smarkets för 1X2 och SBOBET för AH). Pinnacle är avstängd i koden
+  (`pinnacle.ENABLED`, env `PINNACLE_ENABLED=1` för att slå på) och provas bara i
+  veckoprovet (`data/pinnacle-veckoprov.jsonl`, vaktens `pinnacle_veckoprov`). Ett
+  ankarbyte är fortfarande en ny förregistrerad signalversion, aldrig en ändring inne i en
+  befintlig `signal_version`/`config_key`.
+- **Nödstopp och verifierade buggfixar** (t.ex. att en strategi byts till "avstå", eller en
+  rättning med test som visar felet) får aktiveras utan att vänta på Granskaren. Granskaren
+  prövar i efterhand, och beslutet loggas med skäl.
+- **Rena matematikfel i poolbyggaren** får rättas direkt i en NY versionerad byggare eller
+  förregistrerad utmanare, utan månaders väntan. PIT-regeln står kvar: ingen bakfyllning
+  av priser, inga ändrade historiska rader, inga blandade kohorter (ny nyckel = ny serie).
+- **Skrivande API-anrop kräver admintoken** (sedan 2026-11-30, `app/adminauth.py`): header
+  `X-Spelkompisen-Token` = `SPELKOMPISEN_ADMIN_TOKEN` i `backend/.env` (gitignorerad,
+  skriv aldrig ut den). Vite-proxyn på 5175 lägger på den server-side; agentens app
+  (5176) och anrop med främmande `Origin` nekas med 403. GET-endpoints öppnar databasen
+  skrivskyddat (`Storage(read_only=True)`).
+
 - Modellen är en xG-viktad Poisson med DC-korrektion, settlement-ankrad efter T —
   **kalla den inte DC-MLE**. Den är AMBER: sämre än Pinnacle i alla ligor, och det är
   skälet till att den aldrig ger stödchip, lyfter spelkort eller påverkar edge/urval/
   notiser/CLV.
 - Historiska hörnpriser får aldrig bakfyllas med dagens modell.
 - UI får bara säga `bekräftat kvar` när det oförändrade bokpriset återobserverats efter
-  Pinnacles senaste prisändring; vanlig färskhet eller ett gammalt cachepris räcker inte.
+  det aktiva marknadsankarets senaste prisändring; vanlig färskhet eller ett gammalt
+  cachepris räcker inte.
 - **En ny liga i radarscopet ändrar populationen** som kan producera en signal ⇒ ny
   radarversion, aldrig en utökning inne i en löpande version. `live_settlement` vägrar
   settla när radarversionen saknas i dess capture-tidslinje — spärren ska inte tas bort.
 - Liveblindtestets pris: SvS/Kambi och Pinnacles live-endpoints frågas vid
-  första Följer/Stark. **Pinnacle får bara påverka spelet vid HTTP Age ≤ 90 s.** Linan väljs
-  först (färsk Pinnacle, annars Kambi), sedan högsta Över-odds på EXAKT samma
+  första Följer/Stark. **Ett skarpt ankare (förr Pinnacle) får bara påverka spelet vid
+  HTTP Age ≤ 90 s.** Linan väljs först (färskt ankare, annars Kambi), sedan högsta Över-odds på EXAKT samma
   lina. Alla källobservationer sparas i `oddset_live_signal_quote`; priser bakfylls aldrig.
 - **Pinnacle spärrar Sverige sedan 2026-11-05 09:30Z** (Cloudflare "you have been blocked",
   även www.pinnacle.com; Saman 2026-11-06: "Pinnacle är nog körd"). Att gå runt spärren

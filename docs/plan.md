@@ -1,10 +1,34 @@
 # Spelkompisen — färdplan
 
-## STATUS (2026-11-27 — livespel 275 rättat manuellt på 2–0 ur öppna källor; 2026-11-26 — livespel 257 rättat manuellt på Samans verifierade 2–0; 2026-11-23 — livekassan rättar på råa providernamn; 2026-11-08 — pool-name-v14 apostrofer och Instituto mot Newell's; 2026-11-07 pool-name-v13 Sarmiento mot Tigre; 2026-11-06 V2.2 v10 och poolstyrkan avslutade per 2026-11-05 09:30Z; Betfair Exchange och BetInAsia via Betexplorer som mätta referensböcker; bet365 via Betexplorer som referensbok i Oddset-vyn; Pinnacle spärrar Sverige; Smarkets och SBOBET ankrar värdemotorn (anchor-v1); SBOBET ny referenskälla och Smarkets synlig igen; 2026-11-05 Big 9: valet hög EV i appen; egen kupong i appen; Big 9 mäts även på 512 kr från SP96 554; 2026-11-04 Big 9 bara fulla system (ATG:s enskilda utfall) från SP96 554; Big 9 i appen (Poolspel → Big 9); pool-name-v12 LD Alajuelense; pool-name-v11 Slavia/Sparta Prag; livekassans alias Sporting Lissabon och Manchester United/Roma; 2026-11-02 Altenar borttagen som källa; 2026-10-25 livekassans resultat för matcher över svensk midnatt; 2026-10-24 Big 9 från ATG på facitsidan, SP96 mäts som Big 9; 2026-10-18 livekassan till 0 kr, byggaren och poolvarianterna städade, pool-name-v10; 2026-10-16 färre poolnotiser; 2026-10-15 livesidan för poolspelen)
+## STATUS (2026-12-01 — nattpasset: Pinnacle avstängd i koden, admintoken på skrivande API, live-ou-v0.3 nödstopp, agentflödet upplåst, anchor-v2 och pool-payout-v2 förregistrerade; 2026-11-27 — livespel 275 rättat manuellt på 2–0 ur öppna källor; 2026-11-26 — livespel 257 rättat manuellt på Samans verifierade 2–0; 2026-11-23 — livekassan rättar på råa providernamn; 2026-11-08 — pool-name-v14 apostrofer och Instituto mot Newell's; 2026-11-07 pool-name-v13 Sarmiento mot Tigre; 2026-11-06 V2.2 v10 och poolstyrkan avslutade per 2026-11-05 09:30Z; Betfair Exchange och BetInAsia via Betexplorer som mätta referensböcker; bet365 via Betexplorer som referensbok i Oddset-vyn; Pinnacle spärrar Sverige; Smarkets och SBOBET ankrar värdemotorn (anchor-v1); SBOBET ny referenskälla och Smarkets synlig igen; 2026-11-05 Big 9: valet hög EV i appen; egen kupong i appen; Big 9 mäts även på 512 kr från SP96 554; 2026-11-04 Big 9 bara fulla system (ATG:s enskilda utfall) från SP96 554; Big 9 i appen (Poolspel → Big 9); pool-name-v12 LD Alajuelense; pool-name-v11 Slavia/Sparta Prag; livekassans alias Sporting Lissabon och Manchester United/Roma; 2026-11-02 Altenar borttagen som källa; 2026-10-25 livekassans resultat för matcher över svensk midnatt; 2026-10-24 Big 9 från ATG på facitsidan, SP96 mäts som Big 9; 2026-10-18 livekassan till 0 kr, byggaren och poolvarianterna städade, pool-name-v10; 2026-10-16 färre poolnotiser; 2026-10-15 livesidan för poolspelen)
 
 Projektets aktuella kontrakt står här; historiska statusblock finns i
 `docs/status-historik.md`. Senaste överlämning:
 `docs/overlamningar/overlamning-2026-11-06-v22-poolstyrka-avslutade.md`.
+
+**Nytt 2026-12-01 (nattpasset 2026-11-30, logg: `docs/nattpass-2026-11-30-logg.md`):**
+- **Pinnacle avstängd** (`pinnacle.ENABLED`, env `PINNACLE_ENABLED=1` slår på): inga
+  anrop, inga falska frånvarorader eller gula varningar; tyst veckoprov
+  (`data/pinnacle-veckoprov.jsonl`, vaktens `pinnacle_veckoprov` varnar när den svarar).
+  CLAUDE.md: "Pinnacle" som krav läses "aktivt marknadsankare".
+- **Skrivande API kräver admintoken** (`X-Spelkompisen-Token`, `backend/.env`), vite-proxyn
+  på 5175 lägger på den; GET öppnar databasen `mode=ro`. `Storage` har
+  `PRAGMA user_version`-fingeravtryck.
+- **Backupen** pushar med IPv4 + 443-reserv + omförsök, gc före push.
+- **Live:** `live-ou-v0.3` aktiv som nödstopp (avstår alltid) efter −2 461 kr på 300 spel.
+- **Agentflödet:** Granskaren har trigger, godkända förbättringsförslag genomförs (utan
+  självdriftsättning), inkorgens klartext/följd bevaras (spelai-schema-v2, migrerad med
+  backup), besvarade beslut ger ingen notis, insats i 50-kronorssteg. Kors-repo-
+  kontraktstest mot agentens riktiga kod.
+- **anchor-v2** förregistrerad, INTE aktiv (`docs/anchor-v2-forregistrering.md`):
+  Smarkets spread-tak + microprice, konsensus med Betfair Exchange, BetInAsia utesluten
+  (pris 1–2 dygn gammalt), Smarkets Ö/U som Ö/U-ankare, SBOBET alla AH-linor + max_bet.
+  Insamlingen (`oddset_anchor_v2_quote`) börjar 2026-12-01. `derive.dc_invert`
+  (derive-dc2d-v1). **Aktivering = Samans beslut** efter den låsta holdouten.
+- **pool-payout-v2** byggstenar förregistrerade (`docs/ph3-payout-v2-forregistrering.md`),
+  utmanaren inte registrerad än. `system_detail` visar X-skyddet rätt utan Pinnacle.
+- UI: Idag en statusrad, Beslut-flik, ärlig kopiering, mobil-live; agentens app
+  "Livekassa", död kod borttagen.
 
 **Nytt 2026-11-27:**
 - **Livespel 275 rättat manuellt** (beslut driften-2026-11-27-livespel-275-saknar-resultat,
