@@ -878,7 +878,19 @@ function PoolV3() {
       const built = await getDetail(
         `/api/system?product=${product}&draw=${draw}&strategy=${encodeURIComponent(strategy)}&budget=${budget}&value_weight=${vw}&row_model=standard&${q}${jp}`,
         'System')
-      if (requestIsCurrent(loadSequence, selectionSequence) && buildId === buildSequence.current) setSys(built)
+      if (requestIsCurrent(loadSequence, selectionSequence) && buildId === buildSequence.current) {
+        setSys(built)
+        // Fyll kupongen direkt när förslaget kommer tillbaka så reload & export matchar
+        if (built?.picks?.length) {
+          const nextPicks = {}
+          built.picks.forEach((pk) => { nextPicks[pk.event_number] = pk.signs })
+          setPicks(nextPicks)
+          setPickRows(built.rows && built.rows.length ? built.rows.map((r) => [...r]) : null)
+          setCouponVariant('Förslag')
+          setCouponModel(built.row_model || 'standard')
+          setCouponValueWeight(built.effective_value_weight ?? effectiveValueWeight / 100)
+        }
+      }
     } catch (e) {
       if (requestIsCurrent(loadSequence, selectionSequence)) setErr(String(e))
     } finally {
@@ -915,12 +927,11 @@ function PoolV3() {
             {currentPayouts?.available && <PlayRec payouts={currentPayouts} product={product} expandable />}
           </span>
         )}
-        {game !== 'big9' && <span className="v3steps">
-          {['Analys', 'Bygg', 'Kupong'].map((label, i) => <a key={label}
-            href={`#${label.toLowerCase()}`} onClick={(event) => {
-              event.preventDefault()
-              document.getElementById(label.toLowerCase())?.scrollIntoView({ block: 'start' })
-            }}>{i + 1} {label}</a>)}
+        {game !== 'big9' && game !== 'bomben' && <span className="v3steps">
+          <a href="#analys" onClick={(event) => {
+            event.preventDefault()
+            document.getElementById('analys')?.scrollIntoView({ block: 'start' })
+          }}>Kupong &amp; Filter</a>
         </span>}
       </div>
 
@@ -944,6 +955,8 @@ function PoolV3() {
           <section id="analys" className="wb-section">
             <PoolWorkbench
               key={`${product}:${draw}`}
+              product={product}
+              draw={draw}
               matches={analysis.matches}
               payouts={currentPayouts}
               picks={picks}
@@ -964,134 +977,95 @@ function PoolV3() {
               onToggleSign={toggleSign}
               onClear={clearCoupon}
               onApplyRows={applyWorkbenchRows}
-              onOpenCoupon={() => {
-                document.getElementById('kupong')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              buildConfig={{
+                strategy,
+                budget,
+                value_weight: couponValueWeight ?? BUILDER_VALUE_WEIGHT / 100,
+                source: sys ? 'byggare' : 'manuell',
               }}
               selectedMatch={selected}
               onSelectMatch={setSelected}
             />
           </section>
 
+          {sys && (
+            <details className="v3extras">
+              <summary>
+                Portföljsimulering (WP6) &amp; radförklaring
+                {sys.portfolio_mc?.available && (
+                  <span className="wb-sum-meta">
+                    {' '}· förv. utd. {kr(sys.portfolio_mc.mean_return)} · EV{' '}
+                    {sys.portfolio_mc.net_ev >= 0 ? '+' : ''}{kr(sys.portfolio_mc.net_ev)} (
+                    {(sys.portfolio_mc.roi * 100).toFixed(0)} % ROI)
+                  </span>
+                )}
+              </summary>
+              <section id="bygg" className="buildbar">
+                <BuilderGuide />
+                {sys.input_health?.level !== 'info' && <PoolInputWarning key={`built:${product}:${draw}:${sys.input_health?.analysis_fetched_at}`}
+                  health={sys.input_health} scope="Systembygget" compact />}
+                {sys.complementary?.available && sys.complementary.system && (
+                  <>
+                    <ComplementaryChooser primary={sys} meta={sys.complementary}
+                      onUsePrimary={() => selectSystem(sys, 'Kupong A')}
+                      onUseAlternative={() => selectSystem(sys.complementary.system, 'Kupong B')} />
+                    <details className="complementary-details">
+                      <summary><b>Fördjupning kupong A</b><span>simulering och teckenfördelning</span></summary>
+                      <SystemView key={`${product}:${draw}:a`} sys={sys}
+                        matches={analysis?.matches} payouts={currentPayouts}
+                        onRecalc={loadSystem} label="Kupong A"
+                        actionLabel="⬇ Lägg A i kupongen"
+                        onUse={() => selectSystem(sys, 'Kupong A')} />
+                    </details>
+                    <details className="complementary-details">
+                      <summary><b>Fördjupning kupong B</b><span>simulering och teckenfördelning</span></summary>
+                      <SystemView key={`${product}:${draw}:b`} sys={sys.complementary.system}
+                        matches={analysis?.matches} payouts={currentPayouts}
+                        label="Kupong B" actionLabel="⬇ Lägg B i kupongen"
+                        showHonesty={false}
+                        onUse={() => selectSystem(sys.complementary.system, 'Kupong B')} />
+                    </details>
+                  </>
+                )}
+                {sys.complementary && !sys.complementary.available && (
+                  <>
+                    <SystemView key={`${product}:${draw}:a`} sys={sys}
+                      matches={analysis?.matches} payouts={currentPayouts}
+                      onRecalc={loadSystem} label="Singelförslag"
+                      onUse={() => selectSystem(sys, 'Förslag')} />
+                    <div className="complementary-warning">
+                      <b>Två tillräckligt olika kuponger kunde inte skapas.</b>
+                      <span>{sys.complementary.reason}</span>
+                    </div>
+                  </>
+                )}
+                {!sys.complementary && (
+                  <SystemView key={`${product}:${draw}:single`} sys={sys}
+                    matches={analysis?.matches} payouts={currentPayouts}
+                    onRecalc={loadSystem}
+                    onUse={() => selectSystem(sys, 'Förslag')} />
+                )}
+              </section>
+            </details>
+          )}
+
           <details className="v3extras" open={selected != null}>
             <summary>Detaljtabell (sharp-odds, rörelser, O/U &amp; matchbild)</summary>
             <section>
               <Legend />
-              {(Object.keys(picks).length > 0 || pickRows) && (
-                <div className="restored">
-                  🔁 Grönmarkeringarna är din <b>sparade kupong</b>
-                  {pickRows ? ` (${pickRows.length} rader)` : ` (${Object.keys(picks).length} matcher)`}
-                  — sparas så en omladdning inte tappar den.
-                  <button onClick={clearCoupon}>Rensa</button>
-                </div>
-              )}
               <AnalysisTable matches={analysis.matches} product={product} drawNumber={analysis.draw_number}
                 selected={selected} onSelect={setSelected} picks={picks} onToggleSign={toggleSign}
                 movement={movement} rowShares={rowShares} />
             </section>
           </details>
 
-          <div className="v3cols">
-            <section id="bygg" className="buildbar">
-              <h2>Bygg förslag</h2>
-              <div className="controls">
-                {STRATEGIES.map((s) => (
-                  <label key={s} className={strategy === s ? 'active' : ''}>
-                    <input type="radio" name="v3strategy" checked={strategy === s}
-                      onChange={() => {
-                        setStrategy(s)
-                        setSys(null)
-                      }} />{s}
-                  </label>
-                ))}
-                <label className="budget">
-                  Max budget <b>{budget} kr</b>
-                  <input type="range" min="0" max={BUDGET_STOPS.length - 1} step="1" value={budgetIdx}
-                    onChange={(e) => {
-                      const nextBudget = BUDGET_STOPS[Number(e.target.value)]
-                      setBudget(nextBudget)
-                      setSys(null)
-                    }} />
-                </label>
-                <select value={sysType} onChange={(e) => {
-                  const next = e.target.value
-                  setSysType(next)
-                  setSys(null)
-                }}>
-                  {systemTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-                </select>
-                <button className="primary" onClick={loadSystem} disabled={building}>
-                  {building ? 'Bygger kupong…' : 'Föreslå rad'}
-                </button>
-              </div>
-              <BuilderGuide />
-              <p className="hint">Värdevikten är låst på {BUILDER_VALUE_WEIGHT} %:
-                balans mellan träffchans och utdelningsvärde.</p>
-              {/* Samma underlag visas redan över analysen; bygget får en egen ruta bara när den varnar. */}
-              {sys && sys.input_health?.level !== 'info' && <PoolInputWarning key={`built:${product}:${draw}:${sys.input_health?.analysis_fetched_at}`}
-                health={sys.input_health} scope="Systembygget" compact />}
-              {sys?.complementary?.available && sys.complementary.system && (
-                <>
-                  <ComplementaryChooser primary={sys} meta={sys.complementary}
-                    onUsePrimary={() => selectSystem(sys, 'Kupong A')}
-                    onUseAlternative={() => selectSystem(sys.complementary.system, 'Kupong B')} />
-                  <details className="complementary-details">
-                    <summary><b>Fördjupning kupong A</b><span>simulering och teckenfördelning</span></summary>
-                    <SystemView key={`${product}:${draw}:a`} sys={sys}
-                      matches={analysis?.matches} payouts={currentPayouts}
-                      onRecalc={loadSystem} label="Kupong A"
-                      actionLabel="⬇ Lägg A i kupongen"
-                      onUse={() => selectSystem(sys, 'Kupong A')} />
-                  </details>
-                  <details className="complementary-details">
-                    <summary><b>Fördjupning kupong B</b><span>simulering och teckenfördelning</span></summary>
-                    <SystemView key={`${product}:${draw}:b`} sys={sys.complementary.system}
-                      matches={analysis?.matches} payouts={currentPayouts}
-                      label="Kupong B" actionLabel="⬇ Lägg B i kupongen"
-                      showHonesty={false}
-                      onUse={() => selectSystem(sys.complementary.system, 'Kupong B')} />
-                  </details>
-                </>
-              )}
-              {sys?.complementary && !sys.complementary.available && (
-                <>
-                  <SystemView key={`${product}:${draw}:a`} sys={sys}
-                    matches={analysis?.matches} payouts={currentPayouts}
-                    onRecalc={loadSystem} label="Singelförslag"
-                    onUse={() => selectSystem(sys, 'Förslag')} />
-                  <div className="complementary-warning">
-                    <b>Två tillräckligt olika kuponger kunde inte skapas.</b>
-                    <span>{sys.complementary.reason}</span>
-                  </div>
-                </>
-              )}
-              {sys && !sys.complementary && (
-                <SystemView key={`${product}:${draw}:single`} sys={sys}
-                  matches={analysis?.matches} payouts={currentPayouts}
-                  onRecalc={loadSystem}
-                  onUse={() => selectSystem(sys, 'Förslag')} />
-              )}
-            </section>
-
+          <details className="v3extras">
+            <summary>Avancerad kupongvy (Kelly, egen omsättning &amp; radutforskare)</summary>
             <section id="kupong">
               {couponNotice?.product === product && couponNotice?.draw === draw && <div className="coupon-confirmation" role="status">
-                <span>✓ {couponNotice.label} ligger i kupongen</span>
-                <button onClick={() => {
-                  document.activeElement?.blur()
-                  const coupon = document.getElementById('kupong')
-                  if (coupon) window.scrollTo({ top: coupon.getBoundingClientRect().top
-                    + window.scrollY - 12, left: 0, behavior: 'auto' })
-                  setCouponNotice(null)
-                }}>Visa kupongen</button>
+                <span>✓ {couponNotice.label} aktiv</span>
                 <button aria-label="Stäng bekräftelsen" onClick={() => setCouponNotice(null)}>✕</button>
               </div>}
-              <h2>Din kupong{couponVariant ? ` · ${couponVariant}` : ''}
-                {couponModel && couponModel !== 'standard'
-                  ? ` · ${ROW_MODEL_LABEL[couponModel] || couponModel}` : ''}
-                {' '}— granska &amp; lämna in</h2>
-              {/* Byggarens inställningar följer med till bokföringen. Utan dem
-                  gick det inte att i efterhand se VILKET slags förslag en
-                  spelad kupong byggde på — alla rader före 2026-08-05 har
-                  därför okänd förslagstyp, och de bakfylls aldrig. */}
               <CouponPanel key={`${product}:${draw}`} matches={analysis.matches}
                 picks={picks} pickRows={pickRows}
                 payouts={currentPayouts} product={product} draw={draw} onClear={clearCoupon}
@@ -1109,7 +1083,7 @@ function PoolV3() {
                   label: [couponVariant, couponModel && couponModel !== 'standard'
                     ? ROW_MODEL_LABEL[couponModel] : null].filter(Boolean).join(' · ') }} />
             </section>
-          </div>
+          </details>
 
           <details className="v3extras">
             <summary>Sharp-odds, steam &amp; signal-facit</summary>

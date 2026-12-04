@@ -26,7 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import config  # noqa: F401 — laddar .env (ODDS_API_KEY) vid import
 from . import steam as steam_mod
 from .analysis import analyze_draw, analysis_to_dict
-from .builder import (build_math_system, build_reduced_system,
+from .builder import (build_math_system, build_ev_math_system, build_reduced_system,
                       build_guarantee_system, build_svs_rsystem,
                       build_ev_system, build_complementary_ev_systems,
                       build_topptips_row_shape_system,
@@ -1450,6 +1450,7 @@ def system(product: str = "stryktipset",
            guarantee: int = 0,
            sv_rsystem: str = "",
            ev: bool = False,
+           ev_math: bool = False,
            color: bool = False,
            colors: str = "",
            bounds: str = "",
@@ -1485,7 +1486,7 @@ def system(product: str = "stryktipset",
         vw = 0.5
     plan = PRIZE_PLANS.get(product)
     jp = jackpot
-    if (ev or color) and jp is None:
+    if (ev or ev_math or color) and jp is None:
         try:
             with SvenskaSpel() as ss:
                 jp = ss.get_jackpot(product, a.draw_number) or 0.0
@@ -1510,7 +1511,7 @@ def system(product: str = "stryktipset",
         if projected_turnover > valuation_turnover:
             valuation_turnover = projected_turnover
             turnover_basis = "projected"
-    if (ev or color) and valuation_turnover > (a.turnover or 0.0):
+    if (ev or ev_math or color) and valuation_turnover > (a.turnover or 0.0):
         a.turnover = valuation_turnover
     row_shape_kappa = None
     complementary_system = None
@@ -1544,6 +1545,10 @@ def system(product: str = "stryktipset",
                 s = build_ev_system(
                     a, strategy, budget, row_price=a.row_price or 1.0,
                     value_weight=vw, plan=plan, jackpot=jp)
+        elif ev_math:
+            s = build_ev_math_system(
+                a, strategy, budget, row_price=a.row_price or 1.0,
+                value_weight=vw, jackpot=jp)
         elif color:
             # manuella overrides: colors="1:X:b,5:2:g" (b=blå, g=gul), bounds="0-2,0-1"
             co = None

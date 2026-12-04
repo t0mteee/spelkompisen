@@ -653,8 +653,9 @@ function svsUrl(product, draw) {
 // byggaren-2, val 0). Definitionerna står kvar: backend bygger dem fortfarande.
 const SYSTEM_BASE = [
   { id: 'ev', label: 'Värderader (EV × träffchans)', q: 'ev=true' },
+  { id: 'ev_math', label: 'Matematiskt (EV × X-skydd)', q: 'ev_math=true' },
   { id: 'farg', label: 'Färgreducering (min/max per färg)', q: 'color=true', hidden: true },
-  { id: 'math', label: 'Matematiskt (alla kombinationer)', q: 'reduced=false' },
+  { id: 'math', label: 'Matematiskt (max träffchans)', q: 'reduced=false' },
   { id: 'red', label: 'Reducerat (värde)', q: 'reduced=true' },
   { id: 'g', label: 'Egen reducering (garanti)', q: 'reduced=true&guarantee=', dynamic: true, hidden: true },
 ]
@@ -1440,4 +1441,5 @@ export {
   ErrorState, ErrBoundary, STRATEGIES, STRATEGY_EV, BUDGET_STOPS,
   SYSTEM_BASE, SYSTEM_SVS, VARIANT, FAMILY, GAMES, kr, fmtClose, fmtFetched, timeAgo,
   PlayRec, oddsetBestValue, SortableTable, useSortedRows,
+  egnaRaderText, egnaRaderFilename, egnaRaderUrl,
 }

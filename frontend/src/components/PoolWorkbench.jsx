@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { copyText, downloadText } from '../lib/clipboard.js'
+import { egnaRaderFilename, egnaRaderText, egnaRaderUrl } from '../App.jsx'
 import {
   EMPTY_FILTERS,
   SIGNS,
@@ -187,6 +189,8 @@ function OddsPayoutChart({ summary, filters, onFilterChange, payouts }) {
 }
 
 export function PoolWorkbench({
+  product,
+  draw,
   matches,
   payouts,
   picks,
@@ -207,7 +211,7 @@ export function PoolWorkbench({
   onToggleSign,
   onClear,
   onApplyRows,
-  onOpenCoupon,
+  buildConfig,
   selectedMatch,
   onSelectMatch,
 }) {
@@ -215,6 +219,9 @@ export function PoolWorkbench({
   const [showValue, setShowValue] = useState(true)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [copied, setCopied] = useState(false)
+  const [downloaded, setDownloaded] = useState(false)
+  const [played, setPlayed] = useState(null)
+  const [dockErr, setDockErr] = useState(null)
 
   const nMatches = matches?.length || 0
   const rowPrice = payouts?.row_price || sys?.row_price || 1
@@ -272,29 +279,81 @@ export function PoolWorkbench({
   const activeRowShares = summary.rowShares
 
   const handleCopy = async () => {
-    const lines = matches.map((m) => {
-      const signs = activeRowShares
-        ? SIGNS.filter((s) => (activeRowShares.counts[`${m.event_number}:${s}`] || 0) > 0)
-        : SIGNS.filter((s) => (picks[m.event_number] || []).includes(s))
-      return `${m.event_number}. ${m.description}: ${signs.join('') || '–'}`
-    })
-    try {
-      await navigator.clipboard.writeText(lines.join('\n'))
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setCopied(false)
-    }
+    const txt = filtered.keptRows.length > 0 && (sourceState.mat.fromRows || filtersOn)
+      ? filtered.keptRows.map((r) => r.join('')).join('\n')
+      : matches.map((m) => {
+          const signs = activeRowShares
+            ? SIGNS.filter((s) => (activeRowShares.counts[`${m.event_number}:${s}`] || 0) > 0)
+            : SIGNS.filter((s) => (picks[m.event_number] || []).includes(s))
+          return `${m.event_number}. ${m.description}: ${signs.join('') || '–'}`
+        }).join('\n')
+    const ok = await copyText(txt)
+    setCopied(ok)
+    if (ok) setTimeout(() => setCopied(false), 2000)
   }
 
-  const handleCommitToCoupon = () => {
-    if (filtered.keptRows.length > 0 && onApplyRows) {
+  const egnaUrl = egnaRaderUrl(product)
+  const egnaFilename = egnaRaderFilename(product, draw)
+  const playedKey = `${product}:${draw}:${filtered.keptRows.length}:${filtersOn ? JSON.stringify(filters) : 'base'}`
+  const playedStatus = played?.key === playedKey ? played.status : false
+
+  const handleDownloadFile = () => {
+    setDockErr(null)
+    if (!filtered.keptRows.length) return false
+    if (filtered.keptRows.length > 50_000) {
+      setDockErr(`Systemet har för många rader (${filtered.keptRows.length}) för filexport.`)
+      return false
+    }
+    if (onApplyRows) {
       const label = filtersOn
-        ? `Filtrerat förslag (${filtered.keptRows.length} rader)`
+        ? `Filtrerat (${filtered.keptRows.length} rader)`
         : sourceState.label === 'Förslag' ? 'Förslag' : 'Kupong'
       onApplyRows(filtered.keptRows, label)
     }
-    if (onOpenCoupon) onOpenCoupon()
+    downloadText(egnaFilename, egnaRaderText(product, draw, filtered.keptRows))
+    setDownloaded(true)
+    setTimeout(() => setDownloaded(false), 2600)
+    return true
+  }
+
+  const handleMarkPlayed = async () => {
+    setDockErr(null)
+    const rows = filtered.keptRows
+    if (!rows.length) return
+    if (rows.length > 50_000) {
+      setDockErr(`Systemet är för stort (${rows.length} rader) för att bokföra.`)
+      return
+    }
+    if (onApplyRows) {
+      const label = filtersOn
+        ? `Filtrerat (${rows.length} rader)`
+        : sourceState.label === 'Förslag' ? 'Förslag' : 'Kupong'
+      onApplyRows(rows, label)
+    }
+    setPlayed({ key: playedKey, status: 'sparar' })
+    try {
+      const res = await fetch('/api/pool/played', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          product,
+          draw_number: draw,
+          rows: rows.map((r) => r.join('')),
+          row_price: rowPrice,
+          events_order: matches.map((m) => m.event_number),
+          build_kind: buildConfig?.source || (sys ? 'byggare' : 'egen_kupong'),
+          strategy: buildConfig?.strategy ?? (sys ? strategy : null),
+          budget: buildConfig?.budget ?? (sys ? budget : null),
+          value_weight: buildConfig?.value_weight ?? null,
+          label: `${product} ${draw}${filtersOn ? ` · filtrerat (${rows.length} r)` : sys?.system_type ? ` · ${sys.system_type}` : ''}`,
+        }),
+      })
+      setPlayed({ key: playedKey, status: res.ok })
+      if (!res.ok) setDockErr('Kunde inte bokföra kupongen — kontrollera backend.')
+    } catch {
+      setPlayed({ key: playedKey, status: false })
+      setDockErr('Kunde inte nå backend.')
+    }
   }
 
   const rawCount = sourceState.mat.total
@@ -658,21 +717,44 @@ export function PoolWorkbench({
           )}
         </div>
         <div className="wb-dock-actions">
-          <button type="button" className="wb-dock-btn" onClick={handleCopy}>
+          <button type="button" className="wb-dock-btn" onClick={handleCopy} disabled={keptCount === 0}>
             {copied ? '✓ Kopierad' : 'Kopiera'}
           </button>
-          <button type="button" className="wb-dock-btn" onClick={() => { resetFilters(); onClear() }}>
+          <button type="button" className="wb-dock-btn" onClick={() => { resetFilters(); setDockErr(null); onClear() }}>
             Nollställ
           </button>
           <button
             type="button"
-            className="wb-dock-cta"
-            disabled={keptCount === 0}
-            onClick={handleCommitToCoupon}
+            className={playedStatus === true ? 'wb-dock-btn played' : 'wb-dock-btn'}
+            disabled={keptCount === 0 || sourceState.mat.tooBig || playedStatus === 'sparar'}
+            onClick={handleMarkPlayed}
+            title="Bokför att du lämnat in kupongen hos Svenska Spel (ger livestatus och facit under Mina kuponger)"
           >
-            Lägg i kupong →
+            {playedStatus === true ? '✓ Bokförd' : playedStatus === 'sparar' ? 'Sparar…' : '🎟️ Spelad'}
           </button>
+          <button
+            type="button"
+            className="wb-dock-cta"
+            disabled={keptCount === 0 || sourceState.mat.tooBig || !egnaUrl}
+            onClick={handleDownloadFile}
+            title={`Ladda ner ${keptCount} rader som .txt i Svenska Spels Egna rader-format (${egnaFilename})`}
+          >
+            {downloaded ? '✓ Fil nedladdad' : '⬇ Ladda ner fil'}
+          </button>
+          {egnaUrl && (
+            <a
+              className="wb-dock-link"
+              href={egnaUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => { if (keptCount > 0 && !sourceState.mat.tooBig) handleDownloadFile() }}
+              title="Laddar ner Egna rader-filen och öppnar Svenska Spels uppladdning i ny flik"
+            >
+              Svenska Spel ↗
+            </a>
+          )}
         </div>
+        {dockErr && <p className="wb-dock-err" role="alert">{dockErr}</p>}
       </div>
     </div>
   )

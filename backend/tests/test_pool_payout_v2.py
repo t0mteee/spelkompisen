@@ -125,6 +125,12 @@ class PayoutV2Tests(unittest.TestCase):
         halves = [p for p in mm.picks if p.role == "halvgardering"]
         self.assertEqual(1, len(halves))
         self.assertIn("X", halves[0].signs)
+        # Matematiskt (EV): respekterar budget, undviker 5-helgarderingsstapling på 256 kr
+        em = builder.build_ev_math_system(a, "medel", 256.0, value_weight=0.5)
+        self.assertLessEqual(em.num_rows, 256)
+        self.assertGreater(em.num_rows, 0)
+        self.assertLessEqual(sum(1 for p in em.picks if p.role == "helgardering"), 3)
+        self.assertIn(builder.BUILDER_MODEL_VERSION, em.rule)
 
 
 if __name__ == "__main__":

@@ -488,6 +488,156 @@ def build_math_system(analysis: DrawAnalysis, strategy: str = "medel",
     )
 
 
+def build_ev_math_system(analysis: DrawAnalysis, strategy: str = "medel",
+                         budget: float = 100.0, row_price: float = ROW_PRICE,
+                         enumerate_rows: bool = False, value_weight: float = 0.5,
+                         jackpot: float = 0.0,
+                         draw_risk: bool = True) -> System:
+    """Matematiskt system optimerat på EV × träffchans med X-skydd v3 (pool-x3-v1).
+
+    Till skillnad från `build_math_system` (ren sannolikhetsmaximering som
+    gärna staplar 5 helgarderingar + 8 spikar vid 256/512 kr) väger denna
+    variant in streckvärde (p^(k+1)/q), mild X-balansering och implicerad
+    måltotal (μ̂ ≤ 2,30) och löser hel-/halvfördelningen exakt med DP.
+    """
+    import math
+    ms = analysis.matches
+    n_matches = len(ms)
+    target = max(1, int(budget / row_price))
+    if n_matches == 0:
+        return System(strategy=strategy, system_type="matematiskt (EV)",
+                      budget=budget, row_price=row_price, num_rows=0, cost=0.0,
+                      picks=[], rows=[], jackpot=max(0.0, jackpot))
+
+    # Strategin styr EV-balansen: säker = mer träffchans & halvor, tuff = mer EV/skräll
+    vw = max(0.0, min(1.0, value_weight))
+    if strategy == "säker":
+        k = 0.85
+    elif strategy == "tuff":
+        k = 0.15
+    else:
+        k = max(0.25, 0.90 * (1.0 - vw))  # 0.45 vid vw=0.5
+    beta = X_BALANCE_LOG_BONUS if n_matches > 8 else 0.0
+
+    # På mindre/medelstora 13-matchssystem (< 1 000 rader) begränsar vi antalet
+    # helgarderingar mjukt så kupongen garderar fler överstreckade favoriter
+    # med halvor i stället för att stapla 5 helgarderingar + 8 spikar.
+    if strategy == "säker":
+        max_full = 0
+    elif n_matches > 8 and target < 1000:
+        max_full = 3
+    else:
+        max_full = n_matches
+
+    subsets: list[tuple[list[str], list[str], list[str]]] = []
+    weights: list[tuple[float, float, float]] = []
+    for m in ms:
+        ps = {s: max(1e-4, _selection_probability(m, s)) for s in SIGNS}
+        qs = {s: max(1e-3, (m.outcomes[s].streck / 100.0)
+                     if (s in m.outcomes and m.outcomes[s].streck is not None)
+                     else ps[s]) for s in SIGNS}
+        ws = {s: (ps[s] ** (k + 1.0)) / qs[s] * (math.exp(beta) if s == "X" else 1.0)
+              for s in SIGNS}
+        risk = draw_risk_context_v3(m) if draw_risk else {"protected": False}
+
+        # c=1 (spik): aldrig ren långskottsspik (<38 %) om rimlig favorit finns
+        elig = [s for s in SIGNS if ps[s] >= 0.38] or [max(SIGNS, key=lambda s: ps[s])]
+        s1 = [max(elig, key=lambda s: ws[s])]
+        w1 = ws[s1[0]] * (0.72 if risk["protected"] else 1.0)
+
+        # c=2 (halv): bästa par efter värde×chans, men skydda X vid lågmål/hög X-chans
+        pairs = [("1", "X"), ("1", "2"), ("X", "2")]
+        s2 = list(max(pairs, key=lambda pr: ws[pr[0]] + ws[pr[1]]))
+        if draw_risk and (risk["protected"] or ps["X"] >= 0.27) and "X" not in s2:
+            nd = max(("1", "2"), key=lambda s: ws[s])
+            s2 = sorted(["X", nd], key=SIGNS.index)
+        w2 = ws[s2[0]] + ws[s2[1]]
+
+        # c=3 (hel)
+        s3 = list(SIGNS)
+        w3 = sum(ws.values())
+        subsets.append((s1, s2, s3))
+        weights.append((max(1e-12, w1), max(1e-12, w2), max(1e-12, w3)))
+
+    # Exakt DP över alla tillåtna (H, U) med 3^H · 2^U ≤ target
+    neg_inf = -1e18
+    best: Optional[tuple[float, int, list[int]]] = None
+    for h_lim in range(0, min(max_full, n_matches) + 1):
+        pow3 = 3 ** h_lim
+        if pow3 > target:
+            break
+        u_max = 0
+        while h_lim + u_max + 1 <= n_matches and pow3 * (2 ** (u_max + 1)) <= target:
+            u_max += 1
+        # Testa bara de största U som ryms (lägre U är strikt dominerade av högre U)
+        rows_cnt = pow3 * (2 ** u_max)
+        dp = [[[neg_inf] * (u_max + 1) for _ in range(h_lim + 1)]
+              for _ in range(n_matches + 1)]
+        parent = [[[None] * (u_max + 1) for _ in range(h_lim + 1)]
+                  for _ in range(n_matches + 1)]
+        dp[0][0][0] = 0.0
+        for i in range(n_matches):
+            l1, l2, l3 = (math.log(weights[i][0]),
+                          math.log(weights[i][1]),
+                          math.log(weights[i][2]))
+            for hh in range(h_lim + 1):
+                for uu in range(u_max + 1):
+                    val = dp[i][hh][uu]
+                    if val <= neg_inf * 0.5:
+                        continue
+                    if val + l1 > dp[i + 1][hh][uu]:
+                        dp[i + 1][hh][uu] = val + l1
+                        parent[i + 1][hh][uu] = (hh, uu, 1)
+                    if uu + 1 <= u_max and val + l2 > dp[i + 1][hh][uu + 1]:
+                        dp[i + 1][hh][uu + 1] = val + l2
+                        parent[i + 1][hh][uu + 1] = (hh, uu, 2)
+                    if hh + 1 <= h_lim and val + l3 > dp[i + 1][hh + 1][uu]:
+                        dp[i + 1][hh + 1][uu] = val + l3
+                        parent[i + 1][hh + 1][uu] = (hh, uu, 3)
+        score = dp[n_matches][h_lim][u_max]
+        if score <= neg_inf * 0.5:
+            continue
+        if best is None or score > best[0]:
+            chosen_c = [1] * n_matches
+            ch, cu = h_lim, u_max
+            for i in range(n_matches, 0, -1):
+                ph, pu, c_val = parent[i][ch][cu]
+                chosen_c[i - 1] = c_val
+                ch, cu = ph, pu
+            best = (score, rows_cnt, chosen_c)
+
+    counts = best[2] if best else [1] * n_matches
+    picks: list[MatchPick] = []
+    for i, m in enumerate(ms):
+        c = counts[i]
+        signs = subsets[i][c - 1]
+        picks.append(MatchPick(
+            event_number=m.event_number,
+            description=m.description,
+            role=_role(len(signs)),
+            signs=signs,
+            favourite=m.favourite,
+            reason=_reason(m, len(signs), draw_risk),
+        ))
+    n_rows = _num_rows(picks)
+    rows: list[list[str]] = []
+    if enumerate_rows and n_rows <= 100_000:
+        rows = [list(combo) for combo in itertools.product(*[p.signs for p in picks])]
+    n_spik = sum(1 for p in picks if p.role == "spik")
+    n_halv = sum(1 for p in picks if p.role == "halvgardering")
+    n_hel = sum(1 for p in picks if p.role == "helgardering")
+    return System(
+        strategy=strategy, system_type="matematiskt (EV)", budget=budget,
+        row_price=row_price, num_rows=n_rows, cost=round(n_rows * row_price, 2),
+        picks=picks, rows=rows,
+        rule=(f"Matematiskt (EV) [{BUILDER_MODEL_VERSION} · {DRAW_RISK_VERSION_V3}]: "
+              f"optimerar hela teckenkombinationen på streckvärde × träffchans (k={k:.2f}) "
+              f"med X-balansering och lågmålsskydd (μ̂ ≤ 2,30), exakt DP inom budgeten."),
+        note=f"{n_spik} spikar, {n_halv} halvgarderingar, {n_hel} helgarderingar",
+        jackpot=max(0.0, jackpot),
+    )
+
+
 def build_max_math_system(analysis: DrawAnalysis, strategy: str = "medel",
                           row_price: float = ROW_PRICE,
                           value_weight: float = 0.5,

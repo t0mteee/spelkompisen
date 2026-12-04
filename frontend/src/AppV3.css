@@ -1870,3 +1870,34 @@
   .wb-dock { padding: 9px 10px; }
   .wb-dock-actions { width: 100%; justify-content: flex-end; }
 }
+
+.wb-dock-btn.played {
+  border-color: #34e0a1;
+  color: #5ef5be;
+  background: rgba(52, 224, 161, 0.14);
+}
+.wb-dock-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #3c546a;
+  background: #182735;
+  color: #dbe8f5;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wb-dock-link:hover { border-color: #5a7a96; color: #fff; }
+.wb-dock-err {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: #f26b6b;
+}
+.wb-sum-meta {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
