@@ -380,3 +380,72 @@ export function formatCompactNum(value) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2).replace('.', ',')} m`
   return Math.round(value).toLocaleString('sv-SE')
 }
+
+export function outcomeMovement(outcome, series) {
+  const pickSeries = (pts) => {
+    const valid = (pts || []).filter((p) => p && p.odds != null && Number.isFinite(p.odds))
+    if (valid.length < 2) return null
+    const first = valid[0].odds
+    const last = valid[valid.length - 1].odds
+    const delta = +(last - first).toFixed(2)
+    const pct = first > 0 ? ((last - first) / first) * 100 : 0
+    return { first, last, delta, pct, pts: valid }
+  }
+  const svs = pickSeries(series?.svs)
+  const pin = pickSeries(series?.pinnacle)
+
+  let from = null
+  let to = null
+  let source = null
+  if (pin && Math.abs(pin.delta) >= 0.02) {
+    from = pin.first; to = pin.last; source = 'Pinnacle'
+  } else if (svs && Math.abs(svs.delta) >= 0.02) {
+    from = svs.first; to = svs.last; source = 'SvS'
+  } else if (outcome?.move_from != null && outcome?.move_to != null && outcome.move_from !== outcome.move_to) {
+    from = outcome.move_from; to = outcome.move_to; source = 'Snapshot'
+  } else if (outcome?.start_odds != null && outcome?.odds != null && Math.abs(outcome.odds - outcome.start_odds) >= 0.03) {
+    from = outcome.start_odds; to = outcome.odds; source = 'Startodds'
+  }
+
+  const delta = from != null && to != null ? +(to - from).toFixed(2) : 0
+  const pct = from && to != null ? ((to - from) / from) * 100 : 0
+  const tags = outcome?.tags || []
+
+  let dir = null
+  if (delta <= -0.03 || pct <= -2.0 || tags.includes('rörelse_ner') || tags.includes('fallande_odds')) {
+    dir = 'down'
+  } else if (delta >= 0.03 || pct >= 2.0 || tags.includes('rörelse_upp')) {
+    dir = 'up'
+  }
+
+  const strong = Boolean(
+    Math.abs(pct) >= 5.0
+    || tags.includes('rörelse_ner')
+    || tags.includes('rörelse_upp')
+    || tags.includes('rlm_go')
+    || tags.includes('rlm_fade'),
+  )
+  const arrow = dir === 'down' ? (strong ? '⇊' : '↓') : dir === 'up' ? (strong ? '⇈' : '↑') : null
+  const hasDetails = Boolean(
+    svs || pin || from != null || outcome?.streck_move || outcome?.steam_pp
+    || tags.includes('rlm_go') || tags.includes('rlm_fade'),
+  )
+
+  return {
+    dir,
+    strong,
+    arrow,
+    from,
+    to,
+    delta,
+    pct,
+    source,
+    svs,
+    pin,
+    streckMove: outcome?.streck_move ?? null,
+    steamPp: outcome?.steam_pp ?? null,
+    rlmGo: tags.includes('rlm_go'),
+    rlmFade: tags.includes('rlm_fade'),
+    hasDetails,
+  }
+}

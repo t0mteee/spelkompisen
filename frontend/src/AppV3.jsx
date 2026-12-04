@@ -958,6 +958,7 @@ function PoolV3() {
               product={product}
               draw={draw}
               matches={analysis.matches}
+              movement={movement}
               payouts={currentPayouts}
               picks={picks}
               pickRows={pickRows}

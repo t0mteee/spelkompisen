@@ -6,6 +6,7 @@ import {
   filterWorkbenchRows,
   matchInsights,
   materializeRows,
+  outcomeMovement,
   signValueFactor,
   summarizeWorkbench,
   valueBand,
@@ -99,4 +100,27 @@ test('värdefaktor och matchInsights rankar favoriter samt bäst/sämst streckv�
   assert.ok(ins.bestValue[0].edgePp > 0)
   assert.ok(ins.worstValue[0].edgePp < 0)
   assert.equal(ins.worstValue[0].event_number, 1)
+})
+
+test('outcomeMovement detekterar fallande och stigande odds med detaljer', () => {
+  const down = outcomeMovement(
+    { odds: 1.90, start_odds: 2.15, streck_move: -3, tags: ['rörelse_ner'] },
+    { svs: [{ t: '2026-12-03T10:00:00Z', odds: 2.15 }, { t: '2026-12-04T10:00:00Z', odds: 1.90 }] },
+  )
+  assert.equal(down.dir, 'down')
+  assert.equal(down.strong, true)
+  assert.equal(down.arrow, '⇊')
+  assert.equal(down.delta, -0.25)
+  assert.equal(down.hasDetails, true)
+
+  const up = outcomeMovement(
+    { odds: 3.40, start_odds: 3.20, tags: [] },
+    null,
+  )
+  assert.equal(up.dir, 'up')
+  assert.equal(up.arrow, '⇈')
+
+  const flat = outcomeMovement({ odds: 2.50, start_odds: 2.50, tags: [] }, null)
+  assert.equal(flat.dir, null)
+  assert.equal(flat.arrow, null)
 })

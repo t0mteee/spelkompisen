@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { copyText, downloadText } from '../lib/clipboard.js'
 import { egnaRaderFilename, egnaRaderText, egnaRaderUrl } from '../App.jsx'
+import { changePoints } from './charts.jsx'
 import {
   EMPTY_FILTERS,
   SIGNS,
@@ -10,11 +11,89 @@ import {
   hasActiveFilters,
   matchInsights,
   materializeRows,
+  outcomeMovement,
   outcomeProb,
   signValueFactor,
   summarizeWorkbench,
   valueBand,
 } from '../lib/poolWorkbench.js'
+
+function fmtMoveTs(iso) {
+  if (!iso) return ''
+  try {
+    return new Date(iso).toLocaleString('sv-SE', {
+      day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit',
+    })
+  } catch {
+    return ''
+  }
+}
+
+function MoveTipSeries({ title, pts }) {
+  const changes = changePoints(pts)
+  if (!changes.length) return null
+  const first = changes[0].odds
+  const last = changes[changes.length - 1].odds
+  const delta = +(last - first).toFixed(2)
+  const cls = delta < 0 ? 'down' : delta > 0 ? 'up' : ''
+  const shown = changes.length > 6 ? [changes[0], ...changes.slice(-5)] : changes
+  return (
+    <div className="wb-tip-sec">
+      <div className="wb-tip-sh">
+        <b>{title}</b>
+        <span className={`wb-tip-delta ${cls}`}>
+          {fmtOdds(first)} → {fmtOdds(last)} ({delta > 0 ? `+${delta.toFixed(2).replace('.', ',')}` : delta.toFixed(2).replace('.', ',')})
+        </span>
+      </div>
+      <div className="wb-tip-rows">
+        {shown.map((p, idx) => (
+          <div key={`${p.t}-${idx}`} className="wb-tip-row">
+            <span>{fmtMoveTs(p.t)}</span>
+            <b>{fmtOdds(p.odds)}</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MovePopover({ tip }) {
+  if (!tip) return null
+  const { match, sign, outcome, mv, factor, x, y } = tip
+  return (
+    <div className="wb-movetip" style={{ left: x, top: y }} role="tooltip">
+      <div className="wb-tip-head">
+        <span>#{match.event_number} {match.description}</span>
+        <b>Tecken {sign}</b>
+      </div>
+      {mv.svs && <MoveTipSeries title="SvS-odds" pts={mv.svs.pts} />}
+      {mv.pin && <MoveTipSeries title="Pinnacle" pts={mv.pin.pts} />}
+      {!mv.svs && !mv.pin && mv.from != null && mv.to != null && (
+        <div className="wb-tip-sec">
+          <div className="wb-tip-sh">
+            <b>{mv.source || 'Odds'}</b>
+            <span className={`wb-tip-delta ${mv.dir || ''}`}>
+              {fmtOdds(mv.from)} → {fmtOdds(mv.to)} ({mv.delta > 0 ? `+${mv.delta.toFixed(2).replace('.', ',')}` : mv.delta.toFixed(2).replace('.', ',')})
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="wb-tip-meta">
+        <span>Streck: <b>{outcome?.streck != null ? `${outcome.streck}%` : '–'}</b></span>
+        {mv.streckMove != null && mv.streckMove !== 0 && (
+          <span className={mv.streckMove > 0 ? 'wb-tip-delta up' : 'wb-tip-delta down'}>
+            Folket {mv.streckMove > 0 ? `+${mv.streckMove}` : mv.streckMove} pp
+          </span>
+        )}
+        {factor != null && (
+          <span>Värdefaktor: <b className={`val-${valueBand(factor)}`}>{factor.toFixed(2).replace('.', ',')}</b></span>
+        )}
+      </div>
+      {mv.rlmGo && <div className="wb-tip-tag good">◆ Smart pengar (RLM): sharp köper medan folket lämnar</div>}
+      {mv.rlmFade && <div className="wb-tip-tag bad">⚠ RLM-varning: folket köper medan sharp säljer</div>}
+    </div>
+  )
+}
 
 function fmtOdds(v) {
   return v != null && Number.isFinite(v) ? v.toFixed(2).replace('.', ',') : '–'
@@ -192,6 +271,7 @@ export function PoolWorkbench({
   product,
   draw,
   matches,
+  movement,
   payouts,
   picks,
   pickRows,
@@ -222,6 +302,7 @@ export function PoolWorkbench({
   const [downloaded, setDownloaded] = useState(false)
   const [played, setPlayed] = useState(null)
   const [dockErr, setDockErr] = useState(null)
+  const [moveTip, setMoveTip] = useState(null)
 
   const nMatches = matches?.length || 0
   const rowPrice = payouts?.row_price || sys?.row_price || 1
@@ -472,14 +553,37 @@ export function PoolWorkbench({
                         const valTxt = displayMode === 'odds'
                           ? fmtOdds(nMatches > 8 && o?.sharp_odds != null ? o.sharp_odds : o?.odds)
                           : (p > 0 ? `${Math.round(p * 100)}%` : '–')
+                        const series = movement?.events?.[m.event_number]?.[s]
+                        const mv = outcomeMovement(o, series)
+                        const openTip = (e) => {
+                          if (!mv.hasDetails && factor == null) return
+                          const rect = e.currentTarget.getBoundingClientRect()
+                          const x = Math.max(10, Math.min(rect.left, window.innerWidth - 270))
+                          const y = rect.bottom + 6 > window.innerHeight - 170
+                            ? Math.max(10, rect.top - 165)
+                            : rect.bottom + 6
+                          setMoveTip({ match: m, sign: s, outcome: o, mv, factor, x, y })
+                        }
                         return (
                           <span
                             key={s}
-                            className={`wb-mcell${band ? ` val-${band}` : ''}`}
-                            title={factor != null ? `${s}: värdefaktor ${factor.toFixed(2)}` : undefined}
+                            className={`wb-mcell${band ? ` val-${band}` : ''}${mv.hasDetails ? ' has-move' : ''}`}
+                            tabIndex={mv.hasDetails ? 0 : undefined}
+                            onMouseEnter={openTip}
+                            onMouseLeave={() => setMoveTip(null)}
+                            onFocus={openTip}
+                            onBlur={() => setMoveTip(null)}
                           >
                             <em>{s}</em>
                             <b>{valTxt}</b>
+                            {mv.arrow && (
+                              <span
+                                className={`wb-marrow ${mv.dir}${mv.strong ? ' strong' : ''}`}
+                                aria-label={mv.dir === 'down' ? 'Fallande odds (stärks)' : 'Stigande odds (försvagas)'}
+                              >
+                                {mv.arrow}
+                              </span>
+                            )}
                           </span>
                         )
                       })}
@@ -756,6 +860,7 @@ export function PoolWorkbench({
         </div>
         {dockErr && <p className="wb-dock-err" role="alert">{dockErr}</p>}
       </div>
+      <MovePopover tip={moveTip} />
     </div>
   )
 }
