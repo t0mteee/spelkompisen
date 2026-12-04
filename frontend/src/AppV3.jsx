@@ -25,6 +25,7 @@ import { beginRequest, payoutMatchesSelection, requestIsCurrent, uniqueDraws } f
 import { projectionBasisText } from './playRec.js'
 import { PoolInputWarning } from './components/PoolInputWarning.jsx'
 import { BuilderGuide } from './components/BuilderGuide.jsx'
+import { PoolWorkbench } from './components/PoolWorkbench.jsx'
 import { LiveView } from './live/LiveView.jsx'
 import { liveSummary } from './lib/liveView.js'
 import { BUILDER_VALUE_WEIGHT, visibleSystemTypes, restoredSysType } from './lib/builderOptions.js'
@@ -796,6 +797,7 @@ function PoolV3() {
     couponVariant, couponModel, couponValueWeight])
 
   const toggleSign = (ev, sign) => {
+    setSys(null)
     setPickRows(null)
     setCouponVariant(null)
     setCouponModel(null)
@@ -810,10 +812,25 @@ function PoolV3() {
   }
   const clearCoupon = () => {
     setCouponNotice(null)
+    setSys(null)
     setPicks({}); setPickRows(null); setCouponVariant(null); setCouponModel(null)
     setCouponValueWeight(null)
   }
   const [couponNotice, setCouponNotice] = useState(null)
+  const applyWorkbenchRows = (rows, label) => {
+    if (!analysis || !rows?.length) return
+    const p = {}
+    analysis.matches.forEach((m, i) => {
+      const used = ['1', 'X', '2'].filter((s) => rows.some((r) => r[i] === s))
+      if (used.length) p[m.event_number] = used
+    })
+    setPickRows(rows.map((r) => [...r]))
+    setPicks(p)
+    setCouponVariant(label)
+    setCouponModel(sys?.row_model || 'standard')
+    setCouponValueWeight(sys?.effective_value_weight ?? effectiveValueWeight / 100)
+    setCouponNotice({ label, product, draw })
+  }
   const selectSystem = (chosenSystem, variantLabel) => {
     if (!analysis || !chosenSystem?.picks) return
     const p = {}
@@ -924,21 +941,54 @@ function PoolV3() {
       {game !== 'bomben' && analysis && (
         <>
           <PoolInputWarning key={`analysis:${product}:${draw}`} health={analysis.input_health} />
-          <section id="analys">
-            <div className="analys-head"><h2>Analysera kupongen</h2></div>
-            <Legend />
-            {(Object.keys(picks).length > 0 || pickRows) && (
-              <div className="restored">
-                🔁 Grönmarkeringarna är din <b>sparade kupong</b>
-                {pickRows ? ` (${pickRows.length} rader)` : ` (${Object.keys(picks).length} matcher)`}
-                — sparas så en omladdning inte tappar den.
-                <button onClick={clearCoupon}>Rensa</button>
-              </div>
-            )}
-            <AnalysisTable matches={analysis.matches} product={product} drawNumber={analysis.draw_number}
-              selected={selected} onSelect={setSelected} picks={picks} onToggleSign={toggleSign}
-              movement={movement} rowShares={rowShares} />
+          <section id="analys" className="wb-section">
+            <PoolWorkbench
+              key={`${product}:${draw}`}
+              matches={analysis.matches}
+              payouts={currentPayouts}
+              picks={picks}
+              pickRows={pickRows}
+              sys={sys}
+              strategy={strategy}
+              strategies={STRATEGIES}
+              onStrategyChange={(s) => { setStrategy(s); setSys(null) }}
+              budget={budget}
+              budgetStops={BUDGET_STOPS}
+              budgetIdx={budgetIdx}
+              onBudgetChange={(nextBudget) => { setBudget(nextBudget); setSys(null) }}
+              sysType={sysType}
+              systemTypes={systemTypes}
+              onSysTypeChange={(next) => { setSysType(next); setSys(null) }}
+              building={building}
+              onBuild={loadSystem}
+              onToggleSign={toggleSign}
+              onClear={clearCoupon}
+              onApplyRows={applyWorkbenchRows}
+              onOpenCoupon={() => {
+                document.getElementById('kupong')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }}
+              selectedMatch={selected}
+              onSelectMatch={setSelected}
+            />
           </section>
+
+          <details className="v3extras" open={selected != null}>
+            <summary>Detaljtabell (sharp-odds, rörelser, O/U &amp; matchbild)</summary>
+            <section>
+              <Legend />
+              {(Object.keys(picks).length > 0 || pickRows) && (
+                <div className="restored">
+                  🔁 Grönmarkeringarna är din <b>sparade kupong</b>
+                  {pickRows ? ` (${pickRows.length} rader)` : ` (${Object.keys(picks).length} matcher)`}
+                  — sparas så en omladdning inte tappar den.
+                  <button onClick={clearCoupon}>Rensa</button>
+                </div>
+              )}
+              <AnalysisTable matches={analysis.matches} product={product} drawNumber={analysis.draw_number}
+                selected={selected} onSelect={setSelected} picks={picks} onToggleSign={toggleSign}
+                movement={movement} rowShares={rowShares} />
+            </section>
+          </details>
 
           <div className="v3cols">
             <section id="bygg" className="buildbar">
