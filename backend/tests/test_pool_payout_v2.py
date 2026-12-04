@@ -81,6 +81,51 @@ class PayoutV2Tests(unittest.TestCase):
         # Med negativt ρ får (0,0) och (1,1) högre startvikt ⇒ XU > oberoende Poisson
         self.assertGreater(pdc["XU"], p0["XU"])
 
+    def test_pool_x3_v1_slapper_4_helgarderingslas_och_fixar_mathmax_spik(self):
+        from app import analysis, builder
+        from app.svenskaspel import Draw, Match, Outcome
+        # 13 matcher: 3 tydliga favoriter (1.35) + 10 jämna matcher där legacy
+        # ev_candidate_signs låser 4 helgarderingar och skapar 12-halvor
+        events = []
+        for i in range(1, 14):
+            if i <= 3:
+                odds = {"1": 1.35, "X": 5.20, "2": 8.50}
+                streck = {"1": 74, "X": 16, "2": 10}
+            else:
+                odds = {"1": 2.45, "X": 3.25, "2": 2.95}
+                streck = {"1": 40, "X": 25, "2": 35}
+            events.append(Match(
+                event_number=i, description=f"Lag H{i} - Lag B{i}",
+                home=f"Lag H{i}", away=f"Lag B{i}",
+                home_iso="", away_iso="",
+                league="Premier League", match_start="2026-12-05T15:00:00Z",
+                cancelled=False, kambi_id=None,
+                outcomes={s: Outcome(sign=s, odds=odds[s], start_odds=odds[s],
+                                     streck=streck[s], streck_ref=None)
+                          for s in ("1", "X", "2")}))
+        draw = Draw(product="stryktipset", draw_number=4982, state="Open",
+                    reg_close_time="2026-12-05T14:59:00Z", net_sale=15_000_000.0,
+                    row_price=1.0, fetched_at="2026-12-05T12:00:00Z",
+                    matches=events)
+        a = analysis.analyze_draw(draw)
+        plan = {"ratio": 0.65, "splits": {13: 0.40, 12: 0.15, 11: 0.12, 10: 0.25}}
+        s_v3 = builder.build_ev_system(a, "medel", 256.0, value_weight=0.5, plan=plan, model_v3=True)
+        s_old = builder.build_ev_system(a, "medel", 256.0, value_weight=0.5, plan=plan, model_v3=False)
+        self.assertEqual(256, len(s_v3.rows))
+        self.assertIn(builder.BUILDER_MODEL_VERSION, s_v3.rule)
+        # v3 har mer X och färre 12-halvor än gamla 4-helgarderingslåset
+        x_v3 = sum(r.count("X") for r in s_v3.rows) / len(s_v3.rows)
+        x_old = sum(r.count("X") for r in s_old.rows) / len(s_old.rows)
+        self.assertGreater(x_v3, x_old)
+        # Mathmax v3: spikar match 1-3 (starkaste sannolikhet) och halvgarderingen täcker X
+        mm = builder.build_max_math_system(a, "tuff", value_weight=0.8, model_v3=True)
+        self.assertEqual(39366, mm.num_rows)
+        spikes = [p.event_number for p in mm.picks if p.role == "spik"]
+        self.assertEqual([1, 2, 3], spikes)
+        halves = [p for p in mm.picks if p.role == "halvgardering"]
+        self.assertEqual(1, len(halves))
+        self.assertIn("X", halves[0].signs)
+
 
 if __name__ == "__main__":
     unittest.main()

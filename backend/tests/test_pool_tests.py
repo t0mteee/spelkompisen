@@ -37,7 +37,7 @@ class PoolTestsCatalogTests(unittest.TestCase):
         by_id = {t["id"]: t for t in payload["tests"]}
         self.assertEqual("avslutad", by_id["max40"]["status"])
         self.assertEqual("samlar", by_id["ph5"]["status"])
-        self.assertEqual("ph5-v4", by_id["ph5"]["version"])
+        self.assertEqual("ph5-v5", by_id["ph5"]["version"])
         self.assertEqual("pit-total-v1", by_id["total"]["version"])
         self.assertEqual(0, by_id["ph5"]["open_coupons"])
         self.assertIsNone(by_id["poolstyrka"]["open_coupons"])

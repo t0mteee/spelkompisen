@@ -129,8 +129,8 @@ class ProcessTests(_Base):
                          [(r["role"], r["status"]) for r in rows])
         standard = next(r for r in rows if r["role"] == "standard")
         self.assertEqual(256, standard["n_rows"])
-        self.assertEqual("dr1-b256-medel", standard["config_key"])
-        self.assertEqual("standard:dr1-b256-medel", standard["strategy_version"])
+        self.assertEqual("x3-b256-medel", standard["config_key"])
+        self.assertEqual("standard:x3-b256-medel", standard["strategy_version"])
         agent = next(r for r in rows if r["role"] == "agent")
         self.assertEqual("falsk-v1", agent["strategy_version"])
         input_id = self.store.conn.execute("SELECT id FROM spelai_input").fetchone()[0]

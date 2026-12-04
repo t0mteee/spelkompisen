@@ -35,12 +35,14 @@ from .tillstand import iso, utc
 # Standarden per nivå = Spelkompisens byggare på samma budget, strategi medel.
 # Nycklarna är PH3:s/forskningsfamiljernas FÖRREGISTRERADE configs; dict:en
 # hämtas därifrån (aldrig en kopia), så en ändring där syns här.
+# Uppgraderad 2026-12-04 till Generation 3 (`x3`, docs/pool-modell-v3-2026-12-04.md):
+# gammal historik ligger kvar under `standard:dr1-*` / `standard:*-v2-*`.
 STANDARD_CONFIGS = {
-    256: "dr1-b256-medel",                 # PH3-championen (alla poolspel)
-    512: "dr1-b512-medel",                 # PH3-gridens 512-medel
-    5000: "ph5-v4-dr1-b5000-medel",        # PH5 forward, värderader medel
-    20000: "reducedmax-v2-dr1-b20000-ev50",  # reducerat max, EV medel
-    39366: "mathmax-v2-dr1-b39366-ev50",   # matematiskt max (M-system), EV medel
+    256: "x3-b256-medel",                   # PH3-championen v3 (alla poolspel)
+    512: "x3-b512-medel",                   # PH3-gridens 512-medel v3
+    5000: "ph5-v5-x3-b5000-medel",          # PH5 forward v5, full 3^13 X-balans
+    20000: "reducedmax-v3-x3-b20000-ev50",  # reducerat max v3, full 3^13 X-balans
+    39366: "mathmax-v3-x3-b39366-ev50",     # matematiskt max v3 (P-spik + X-skydd)
 }
 STANDARD_PREFIX = "standard"
 # Marginal för standardbygget före agentens tidsfrist (sekunder).
@@ -52,8 +54,10 @@ Clock = Callable[[], dt.datetime]
 
 def standard_config(level: int) -> dict:
     key = STANDARD_CONFIGS[int(level)]
-    for config in (*ph3.BENCHMARKS, *ph3.PH5_FORWARD_CONFIGS,
-                   *ph3.REDUCEDMAX_FORWARD_CONFIGS, *ph3.MATHMAX_FORWARD_CONFIGS):
+    for config in (*ph3.BENCHMARKS_V3, *ph3.BENCHMARKS,
+                   *ph3.PH5_FORWARD_CONFIGS,
+                   *ph3.REDUCEDMAX_FORWARD_CONFIGS,
+                   *ph3.MATHMAX_FORWARD_CONFIGS):
         if config["key"] == key:
             return config
     raise KeyError(f"standardconfig {key} finns inte i pool_system_ledger")

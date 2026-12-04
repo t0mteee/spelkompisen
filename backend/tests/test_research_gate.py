@@ -58,7 +58,7 @@ class ResearchGateTests(unittest.TestCase):
             freeze(self.store, "europatipset", 2610, "m20", k, correct_max=8, payout_complete=1)
 
         rep = psl.research_gate(self.store, "ph5")
-        self.assertEqual(("ph5-v4", 40, False), (rep["version"], rep["required"], rep["closed"]))
+        self.assertEqual(("ph5-v5", 40, False), (rep["version"], rep["required"], rep["closed"]))
         cells = {(c["unit"], c["horizon"]): c for c in rep["cells"]}
         c = cells[("stryktipset", "h3")]
         self.assertEqual((5, 1, 4, 1), (c["forward_draws"], c["open_draws"],

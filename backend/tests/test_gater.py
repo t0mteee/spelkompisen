@@ -12,7 +12,7 @@ from tests.test_research_gate import freeze
 REQUIRED = {"spar", "namn", "status", "n", "krav", "dagar", "dagar_krav", "ci", "anm"}
 SPAR = {"sharp-clv", "wp5-ledger", "v2.2", "radar-blindtest", "ph3-champion",
         "poolstyrka", "ph4-pit-v4", "pit-total-v1",
-        "ph5-v4", "mathmax-v2", "reducedmax-v2", "poolopt-v1 (avslutad)", "max40-v1 (avslutad)"}
+        "ph5-v5", "mathmax-v3", "reducedmax-v3", "poolopt-v1 (avslutad)", "max40-v1 (avslutad)"}
 PROGNOS = {"topptipset": {"ph4_oot": 102, "ph4_oot_krav": 40},
            "stryktipset": {"ph4_oot": 8, "ph4_oot_krav": 40}, "basis": "test"}
 
@@ -70,7 +70,7 @@ class GaterTests(unittest.TestCase):
                 freeze(self.store, "stryktipset", draw, "h3", k, correct_max=10, payout_complete=1)
         for k in keys[:2]:
             freeze(self.store, "stryktipset", 5003, "h3", k, correct_max=10, payout_complete=1)
-        rows = {r["namn"]: r for r in gater._research(self.store) if r["spar"] == "ph5-v4"}
+        rows = {r["namn"]: r for r in gater._research(self.store) if r["spar"] == "ph5-v5"}
         r = rows["stryktipset 180 min"]
         self.assertEqual(("samlar", 2, 40), (r["status"], r["n"], r["krav"]))
         self.assertIn("3 frysta omg", r["anm"])
