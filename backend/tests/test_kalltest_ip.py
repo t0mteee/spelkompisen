@@ -59,11 +59,11 @@ class KalltestReportTests(unittest.TestCase):
     def test_missing_support_source_does_not_block_critical_use(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / "log.jsonl"
-            self._write_log(log, missing="fotmob")
+            self._write_log(log, missing="smarkets")
             code, output = self._report(log)
         self.assertEqual(0, code)
         self.assertIn("användbar för alla kritiska funktioner", output)
-        self.assertIn("fotmob", output)
+        self.assertIn("smarkets", output)
 
     def test_report_requires_real_72_hour_span(self):
         with tempfile.TemporaryDirectory() as temp:

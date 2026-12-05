@@ -629,16 +629,20 @@ def _live_pass(store) -> tuple[dict, dict]:
               + (f" · {fs['skipped']} över taket" if fs.get("skipped") else "")
               + (f" · {len(fs['partial_errors'])} matchfel"
                  if fs.get("partial_errors") else ""))
-    try:
-        fm = fotmob.collect(store)
-    except Exception as e:  # noqa: BLE001
-        fm = {"error": f"{type(e).__name__}: {str(e)[:60]}"}
-    if fm.get("error"):
-        print(f"fotmob: hoppade över ({fm['error']})")
+    if not fotmob.is_enabled():
+        fm = {"live": 0, "saved": 0, "skipped": 0, "disabled": True}
+        print("fotmob: avstängd (401 sedan 2026-12-01; FOTMOB_ENABLED=1 slår på)")
     else:
-        print(f"fotmob: {fm['live']} matcher i våra ligor · "
-              f"{fm['saved']} captures med statistik"
-              + (f" · {fm['skipped']} över taket" if fm.get("skipped") else ""))
+        try:
+            fm = fotmob.collect(store)
+        except Exception as e:  # noqa: BLE001
+            fm = {"error": f"{type(e).__name__}: {str(e)[:60]}"}
+        if fm.get("error"):
+            print(f"fotmob: hoppade över ({fm['error']})")
+        else:
+            print(f"fotmob: {fm['live']} matcher i våra ligor · "
+                  f"{fm['saved']} captures med statistik"
+                  + (f" · {fm['skipped']} över taket" if fm.get("skipped") else ""))
     # Spara bara FÖRSTA förekomsten per match × signaltyp × nivå. Eventuellt
     # live-Ö/U hämtas här, medan matchen fortfarande är öppen, och ligger i ett
     # eget shadowlager — aldrig i prematch-tabellen oddset_odds.

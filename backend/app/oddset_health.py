@@ -94,6 +94,17 @@ def _check_source(issues: list[dict], now: dt.datetime, source: str,
             "last_ok": latest_ok and _iso(latest_ok)}
 
 
+def live_sources() -> tuple[str, ...]:
+    """Aktiva livekällor som övervakas mot tystnad/fel.
+
+    Avstängd FotMob (fotmob.ENABLED, 401 sedan 2026-12-01) exkluderas så den
+    inte larmar rött i `/api/health` medan Flashscore är primär livekälla.
+    """
+    from . import fotmob
+    return tuple(src for src in LIVE_SOURCES
+                 if src != "fotmob" or fotmob.is_enabled())
+
+
 def report(store, *, now: Optional[dt.datetime] = None) -> dict:
     now = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
     issues: list[dict] = []
@@ -122,7 +133,7 @@ def report(store, *, now: Optional[dt.datetime] = None) -> dict:
     live = [_check_source(issues, now, src,
                           [r for r in by_source.get(src, []) if r["scope"] == "live"],
                           LIVE_RADAR_MAX_MIN, "live")
-            for src in LIVE_SOURCES]
+            for src in live_sources()]
 
     return {
         "status": "error" if issues else "ok",

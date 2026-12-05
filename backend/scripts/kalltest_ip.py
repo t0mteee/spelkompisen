@@ -291,8 +291,9 @@ CHECKS = (
      "SvS Oddset-priser: det vi faktiskt kan spela"),
     ("flashscore", check_flashscore, True,
      "live-radarns primära chansdata (xG/skott) sedan 2026-08-01"),
-    ("fotmob", check_fotmob, False,
-     "live-radarns andra öga; radarn tappar täckning men modellen består"),
+    # FotMob svarar 401 Unauthorized sedan 2026-12-01 och är avstängd i
+    # insamlingen (fotmob.ENABLED, beslut beslut-fotmob-401-2026-12-01 val 1).
+    # Flashscore täcker live-radarn. Tas tillbaka när FOTMOB_ENABLED=1 slås på.
 )
 # Altenar (Betinia/Ninja Casino) har svarat 403 sedan 2026-10-21 och är
 # borttagen som källa helt (beslut 2026-11-02-altenar-pausa, val 1): inget

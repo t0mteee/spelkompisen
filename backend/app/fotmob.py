@@ -26,12 +26,22 @@ METODGRÄNSER som gäller här:
 from __future__ import annotations
 
 import datetime as dt
+import os
 import time
 from typing import Optional
 
 import httpx
 
 BASE = "https://www.fotmob.com/api/data"
+# Avstängd sedan 2026-12-05 (beslut beslut-fotmob-401-2026-12-01, val 1):
+# FotMob svarar 401 Unauthorized sedan 2026-12-01. Flashscore är primär
+# livekälla; historiska rader är orörda. Slå på med FOTMOB_ENABLED=1 i .env.
+ENABLED = os.getenv("FOTMOB_ENABLED", "0") == "1"
+
+
+def is_enabled() -> bool:
+    """Läs flaggan vid anropet (testerna kan patcha `fotmob.ENABLED`)."""
+    return bool(ENABLED)
 TIMEOUT_S = 8.0          # shadow får aldrig hänga varvet
 # Taket höjdes 12→20 (2026-07-28) när träningsmatcherna kom in i scopet,
 # och 20→60 samma kväll (Samans beslut) när europacuperna kom in: en
