@@ -608,9 +608,7 @@ export function PoolWorkbench({
                       const isActive = share != null ? count > 0 : isManualOn
                       const factor = signValueFactor(m.outcomes?.[s], nMatches)
                       const band = showValue ? valueBand(factor) : null
-                      const pctTxt = share != null
-                        ? (count > 0 ? `${Math.round(share * 100)}%` : s)
-                        : s
+                      const showPct = share != null && count > 0
                       return (
                         <button
                           key={s}
@@ -625,7 +623,12 @@ export function PoolWorkbench({
                             : `Klicka för att välja/ta bort ${s}`}
                           onClick={() => onToggleSign(m.event_number, s)}
                         >
-                          {pctTxt}
+                          {showPct ? (
+                            <>
+                              <span className="wb-sbtn-sign">{s}</span>
+                              <span>{Math.round(share * 100)}%</span>
+                            </>
+                          ) : s}
                         </button>
                       )
                     })}

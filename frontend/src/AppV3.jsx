@@ -927,12 +927,6 @@ function PoolV3() {
             {currentPayouts?.available && <PlayRec payouts={currentPayouts} product={product} expandable />}
           </span>
         )}
-        {game !== 'big9' && game !== 'bomben' && <span className="v3steps">
-          <a href="#analys" onClick={(event) => {
-            event.preventDefault()
-            document.getElementById('analys')?.scrollIntoView({ block: 'start' })
-          }}>Kupong &amp; Filter</a>
-        </span>}
       </div>
 
       {err && <ErrorState message={err} />}

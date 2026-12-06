@@ -1829,6 +1829,7 @@
 
 .wb-dock-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1857,18 +1858,72 @@
 .wb-dock-cta:hover:not(:disabled) { filter: brightness(1.08); }
 .wb-dock-cta:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.wb-sbtn-sign { display: none; }
+
 @media (max-width: 1080px) {
   .wb-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 720px) {
-  .wb-coupon-head,
-  .wb-match-row { grid-template-columns: minmax(0, 1fr) 124px; gap: 6px; }
-  .wb-sbtn { min-height: 40px; font-size: 11px; }
+@media (max-width: 760px) {
+  .wb-sbtn-sign { display: inline; opacity: 0.72; margin-right: 4px; font-weight: 800; }
+  .wb-shell { max-width: 100%; overflow-x: clip; }
+  .wb-autopilot-top { flex-wrap: wrap; }
+  .wb-select { width: 100%; max-width: none; }
+  .wb-budget-ctl { flex: 1 1 100%; }
+
+  /* Mobil-kupong: full bredd på lagnamn och odds + 3 stora tumknappar under */
+  .wb-coupon-head { grid-template-columns: 1fr; }
+  .wb-col-signs { display: none; }
+  .wb-match-row {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px;
+  }
+  .wb-match-name b { white-space: normal; }
+  .wb-metrics { grid-template-columns: 44px repeat(3, minmax(0, 1fr)); gap: 2px 6px; }
+  .wb-sign-btns { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .wb-sbtn { min-height: 38px; font-size: 12px; }
+
   .wb-1x2-grid { grid-template-columns: 1fr; }
   .wb-insights-cols { grid-template-columns: 1fr; }
-  .wb-minmax input { width: 72px; }
-  .wb-dock { padding: 9px 10px; }
-  .wb-dock-actions { width: 100%; justify-content: flex-end; }
+  .wb-range-inputs { width: 100%; display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .wb-minmax { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .wb-minmax input { width: 100%; min-width: 0; font-size: 16px; }
+
+  /* På mobil: fast bottenrad ska aldrig täcka kupongen eller krocka med Safari */
+  .wb-dock {
+    position: static;
+    padding: 12px;
+    gap: 10px;
+    box-shadow: none;
+  }
+  .wb-dock-stats {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .wb-dock-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .wb-dock-cta {
+    grid-column: 1 / -1;
+    order: -1;
+    width: 100%;
+    min-height: 44px;
+    font-size: 13.5px;
+  }
+  .wb-dock-btn,
+  .wb-dock-link {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+    min-height: 40px;
+    padding: 8px 10px;
+    white-space: nowrap;
+  }
 }
 
 .wb-dock-btn.played {
