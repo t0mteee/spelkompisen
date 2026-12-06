@@ -450,7 +450,7 @@ export function PoolWorkbench({
           <div className="wb-autopilot">
             <div className="wb-autopilot-top">
               <div className="wb-autopilot-title">
-                <span className="wb-bot-badge">pool-x3-v1</span>
+                <span className="wb-bot-badge">pool-x3-v2</span>
                 <span>Bygg automatiskt förslag</span>
               </div>
               <button

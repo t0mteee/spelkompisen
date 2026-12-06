@@ -113,10 +113,12 @@ class PayoutV2Tests(unittest.TestCase):
         s_old = builder.build_ev_system(a, "medel", 256.0, value_weight=0.5, plan=plan, model_v3=False)
         self.assertEqual(256, len(s_v3.rows))
         self.assertIn(builder.BUILDER_MODEL_VERSION, s_v3.rule)
-        # v3 har mer X och färre 12-halvor än gamla 4-helgarderingslåset
+        # v3/v2 har marknadskalibrerad X-kvotering (1–6 X): 0 rader med 0 X, tydligt högre X/rad
         x_v3 = sum(r.count("X") for r in s_v3.rows) / len(s_v3.rows)
         x_old = sum(r.count("X") for r in s_old.rows) / len(s_old.rows)
         self.assertGreater(x_v3, x_old)
+        self.assertGreater(x_v3, 2.5)
+        self.assertEqual(0, sum(1 for r in s_v3.rows if r.count("X") == 0))
         # Mathmax v3: spikar match 1-3 (starkaste sannolikhet) och halvgarderingen täcker X
         mm = builder.build_max_math_system(a, "tuff", value_weight=0.8, model_v3=True)
         self.assertEqual(39366, mm.num_rows)

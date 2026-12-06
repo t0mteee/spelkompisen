@@ -35,13 +35,14 @@ from .tillstand import iso, utc
 # Standarden per nivå = Spelkompisens byggare på samma budget, strategi medel.
 # Nycklarna är PH3:s/forskningsfamiljernas FÖRREGISTRERADE configs; dict:en
 # hämtas därifrån (aldrig en kopia), så en ändring där syns här.
-# Uppgraderad 2026-12-04 till Generation 3 (`x3`, docs/pool-modell-v3-2026-12-04.md):
-# gammal historik ligger kvar under `standard:dr1-*` / `standard:*-v2-*`.
+# Uppgraderad 2026-12-06 till Generation 4 (`x4`, pool-x3-v2: marknadskalibrerad
+# X-kvotering 1–6 X + normal träffchansvikt). Gammal historik ligger kvar under
+# `standard:dr1-*` / `standard:x3-*`.
 STANDARD_CONFIGS = {
-    256: "x3-b256-medel",                   # PH3-championen v3 (alla poolspel)
-    512: "x3-b512-medel",                   # PH3-gridens 512-medel v3
-    5000: "ph5-v5-x3-b5000-medel",          # PH5 forward v5, full 3^13 X-balans
-    20000: "reducedmax-v3-x3-b20000-ev50",  # reducerat max v3, full 3^13 X-balans
+    256: "x4-b256-medel",                   # PH3-championen v4 (X-kvotering 1–6 X)
+    512: "x4-b512-medel",                   # PH3-gridens 512-medel v4
+    5000: "ph5-v6-x4-b5000-medel",          # PH5 forward v6, full 3^13 X-kvotering
+    20000: "reducedmax-v4-x4-b20000-ev50",  # reducerat max v4, full 3^13 X-kvotering
     39366: "mathmax-v3-x3-b39366-ev50",     # matematiskt max v3 (P-spik + X-skydd)
 }
 STANDARD_PREFIX = "standard"
@@ -54,7 +55,7 @@ Clock = Callable[[], dt.datetime]
 
 def standard_config(level: int) -> dict:
     key = STANDARD_CONFIGS[int(level)]
-    for config in (*ph3.BENCHMARKS_V3, *ph3.BENCHMARKS,
+    for config in (*ph3.BENCHMARKS_V4, *ph3.BENCHMARKS_V3, *ph3.BENCHMARKS,
                    *ph3.PH5_FORWARD_CONFIGS,
                    *ph3.REDUCEDMAX_FORWARD_CONFIGS,
                    *ph3.MATHMAX_FORWARD_CONFIGS):

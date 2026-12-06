@@ -131,7 +131,7 @@ def _version(test: dict, cells: list[dict]) -> str | None:
     if test["kind"] == "strength" and cells:
         namn = cells[0]["namn"]
         return namn[namn.find("(") + 1:namn.find(")")] if "(" in namn else None
-    return {"total": "pit-total-v1", "ph4": "pit-v4", "ph3": "gen 3 (x3)"}.get(test["kind"])
+    return {"total": "pit-total-v1", "ph4": "pit-v4", "ph3": "gen 4 (x4)"}.get(test["kind"])
 
 
 def _open_coupons(store: Storage) -> dict[str, int]:
@@ -139,7 +139,7 @@ def _open_coupons(store: Storage) -> dict[str, int]:
     from . import pool_system_ledger as psl
     families = {**{k: v for k, v in psl.RESEARCH_FAMILY_CONFIGS.items()},
                 "max40": psl.MAX40_RETIRED_CONFIGS,
-                "standard": (*psl.BENCHMARKS_V3, *psl.BENCHMARKS,
+                "standard": (*psl.BENCHMARKS_V4, *psl.BENCHMARKS_V3, *psl.BENCHMARKS,
                              *psl.RETIRED_BENCHMARKS, *psl.PROB_BASE_CHALLENGERS,
                              *psl.PAYOUT_V2_CHALLENGERS)}
     key_to_test = {}

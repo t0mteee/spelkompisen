@@ -1036,8 +1036,10 @@ def build_svs_rsystem(analysis: DrawAnalysis, name: str = "R 3-3-24",
 
 EV_UNIVERSE_CAP = 60_000     # max kandidatrader i legacy-enumerering (model_v3=False)
 EV_REFINE_CAP = 4_000        # rader som får full vinstnivå-EV (Poisson-binomial)
-BUILDER_MODEL_VERSION = "pool-x3-v1"
-X_BALANCE_LOG_BONUS = 0.14   # mild X-balansering (+15 % per X i 13-matchsspel, halv i 8-matchsspel)
+BUILDER_MODEL_VERSION = "pool-x3-v2"
+X_BALANCE_LOG_BONUS = 0.14   # legacy v1-bonus (används bara när x_quota=False)
+X_QUOTA_MIN_13 = 1           # klipp 0 X (folkrader) och 7+ X (<2 % chans)
+X_QUOTA_MAX_13 = 6
 TOPPTIPS_X_BALANCED_VERSION = "topptips-xbalans-v1"
 TOPPTIPS_ROW_SHAPE_VERSION = "topptips-radform-v1"
 TOPPTIPS_PRODUCTS = frozenset(
@@ -1078,6 +1080,18 @@ def x_count_distribution(analysis: DrawAnalysis) -> list[float]:
                        else outcome.fair_prob)
         probabilities.append(max(0.0, min(1.0, probability or (1.0 / 3.0))))
     return _poisson_binomial(probabilities)
+
+
+def _x_quota_weights_13(analysis: DrawAnalysis) -> list[float]:
+    """Marknadskalibrerad kryssfördelning för 13-matchsspel, klippt till 1–6 X."""
+    dist = x_count_distribution(analysis)
+    hi = min(len(analysis.matches), X_QUOTA_MAX_13)
+    lo = min(X_QUOTA_MIN_13, hi)
+    clipped = [p if lo <= count <= hi else 0.0 for count, p in enumerate(dist)]
+    total = sum(clipped)
+    if total <= 0:
+        return dist
+    return [p / total for p in clipped]
 
 
 def _largest_remainder_quotas(probabilities: list[float], target: int,
@@ -1246,17 +1260,19 @@ def _rank_ev_rows(analysis: DrawAnalysis, budget: float, row_price: float,
                   draw_risk: bool = True,
                   prob_base: str = "svs",
                   model_v3: bool = True,
+                  x_quota: bool = True,
                   ) -> _EVRankedRows:
     """Ranka EV-kandidater en gång; används av både enkel- och dubbelkupong.
 
-    I pool-x3-v1 (model_v3=True, 2026-12-04):
-    - För 13-matchsspel (n > 8) tas EV_UNIVERSE_CAP-låset (max 4 helgarderingar /
-      påtvingade 12-halvgarderingar) bort: beam-search söker över HELA 3^n.
-    - Mjukare sannolikhetsexponent (1.6·(1−vw)) + mild X-balansering
-      (X_BALANCE_LOG_BONUS = 0.14 i 13-matchsspel, 0.07 i 8-matchsspel) motverkar
-      kryss-svält i radvalet utan att förvränga rapporterad EV.
-    - Enhetlig sannolikhetsbas (skarpast först, SvS fair som reserv) när
-      prob_base inte låses till annat, samt draw_risk_context_v3 (μ̂ ≤ 2,30).
+    I pool-x3-v2 (model_v3=True, x_quota=True, 2026-12-06):
+    - För 13-matchsspel (n > 8) söker stratifierad beam-search över HELA 3^n
+      separat per antal kryss (0..6 X), så varje kryssklass 1–6 X får sina
+      globalt starkaste värderader.
+    - Normal sannolikhetsexponent k = 2,0·(1−vw) utan ad-hoc X-bonus (kvoterna
+      i `_select_draw_risk_rows` styr kryssfördelningen direkt från marknadens
+      Poisson-binomial P(#X) över 1–6 X).
+    - Enhetlig sharp-först-bas och draw_risk_context_v3 (μ̂ ≤ 2,30).
+    - `x_quota=False` reproducerar pool-x3-v1 (k = 1,6·(1−vw), xb = 0,14).
     """
     if prob_base not in PROB_BASES:
         raise ValueError(f"okänd sannolikhetsbas: {prob_base!r}")
@@ -1270,7 +1286,8 @@ def _rank_ev_rows(analysis: DrawAnalysis, budget: float, row_price: float,
     top_tier = max(pools)
     vw = max(0.0, min(1.0, value_weight))
     use_v3_13 = model_v3 and n > 8
-    if use_v3_13:
+    use_x_quota_13 = use_v3_13 and x_quota and not refine_all
+    if use_v3_13 and not x_quota:
         k = 1.6 * (1.0 - vw)
         x_bonus = X_BALANCE_LOG_BONUS
     else:
@@ -1297,9 +1314,82 @@ def _rank_ev_rows(analysis: DrawAnalysis, budget: float, row_price: float,
         if draw_risk and risk_fn(match)["protected"]
     }
 
-    # ── pool-x3-v1 för n > 8: beam-search över HELA 3^n (inga 12-klipp!) ──
+    # ── pool-x3-v2 för n > 8: stratifierad 3^n-beam per X-klass (1–6 X) ──
     use_beam_full = model_v3 and n > 8 and not refine_all
-    if use_beam_full:
+    if use_x_quota_13:
+        universe = 3 ** n
+        max_x = min(n, X_QUOTA_MAX_13)
+        min_x = min(X_QUOTA_MIN_13, max_x)
+        weights_13 = _x_quota_weights_13(analysis)
+        ideal_quotas = _largest_remainder_quotas(
+            weights_13, target, {c: universe for c in range(min_x, max_x + 1)})
+        peak_q = max(ideal_quotas.values(), default=target)
+        # Bredd per X-klass i varje mellansteg så klasserna 1..6 får rikligt med toppkandidater
+        step_cap = max(256, min(int(peak_q * 1.8) + 128, 7000))
+        q_exp = 0.35 + 0.55 * vw
+        p_exp = 1.0 + k
+        states: dict[int, list[tuple[float, float, float, tuple[str, ...]]]] = {
+            0: [(0.0, 1.0, 1.0, ())]
+        }
+        for i, m in enumerate(ms):
+            ev_nr = m.event_number
+            rem_after = n - 1 - i
+            nxt_states: dict[int, list[tuple[float, float, float, tuple[str, ...]]]] = {}
+            for xc, items in states.items():
+                for sc, pr, qr, pref in items:
+                    for s in SIGNS:
+                        nxc = xc + (1 if s == "X" else 0)
+                        if nxc > max_x:
+                            continue
+                        if nxc + rem_after < min_x:
+                            continue
+                        ps, qs = pq[(ev_nr, s)]
+                        step = p_exp * math.log(ps) - q_exp * math.log(qs)
+                        nxt_states.setdefault(nxc, []).append(
+                            (sc + step, pr * ps, qr * qs, pref + (s,)))
+            for nxc in list(nxt_states.keys()):
+                arr = nxt_states[nxc]
+                if len(arr) > step_cap:
+                    nxt_states[nxc] = heapq.nlargest(step_cap, arr, key=lambda t: t[0])
+            states = nxt_states
+
+        retained: dict[tuple[str, ...], tuple[float, float, float, tuple[str, ...]]] = {}
+        for xc in range(min_x, max_x + 1):
+            q_c = ideal_quotas.get(xc, 0)
+            keep_c = max(q_c * 2 + 64, 128) if q_c > 0 else 0
+            if keep_c <= 0:
+                continue
+            arr = states.get(xc, [])
+            if len(arr) > keep_c:
+                arr = heapq.nlargest(keep_c, arr, key=lambda t: t[0])
+            for _, pr, qr, row in arr:
+                div = min(pools[top_tier], pools[top_tier] / (field * qr + 1.0))
+                retained[row] = ((pr ** k) * pr * div, pr, qr, row)
+
+        if risk_requirements:
+            aux_w = max(min(target * 2, 3000), 1024)
+            aux: list[tuple[float, float, float, tuple[str, ...]]] = [(0.0, 1.0, 1.0, ())]
+            for i, m in enumerate(ms):
+                ev_nr = m.event_number
+                prot_i = i in risk_requirements
+                nxt = []
+                for sc, pr, qr, pref in aux:
+                    for s in SIGNS:
+                        ps, qs = pq[(ev_nr, s)]
+                        step = (p_exp * math.log(ps) - q_exp * math.log(qs)
+                                + (1.8 if (prot_i and s == "X") else 0.0))
+                        nxt.append((sc + step, pr * ps, qr * qs, pref + (s,)))
+                if len(nxt) > aux_w:
+                    nxt = heapq.nlargest(aux_w, nxt, key=lambda t: t[0])
+                aux = nxt
+            for _, pr, qr, row in aux:
+                if row not in retained and min_x <= row.count("X") <= max_x:
+                    div = min(pools[top_tier], pools[top_tier] / (field * qr + 1.0))
+                    retained[row] = ((pr ** k) * pr * div, pr, qr, row)
+
+        scored = sorted(retained.values(), key=lambda t: t[0], reverse=True)
+    elif use_beam_full:
+        # pool-x3-v1 (x_quota=False): platt 3^n-beam för reproducerbarhet av x3-*
         universe = 3 ** n
         beam_w = max(EV_REFINE_CAP, target * 2)
         q_exp = 0.35 + 0.55 * vw
@@ -1318,16 +1408,15 @@ def _rank_ev_rows(analysis: DrawAnalysis, budget: float, row_price: float,
                 nxt = heapq.nlargest(beam_w, nxt, key=lambda t: t[0])
             beam = nxt
 
-        retained: dict[tuple[str, ...], tuple[float, float, float, tuple[str, ...]]] = {}
+        retained = {}
         for _, pr, qr, row in beam:
             div = min(pools[top_tier], pools[top_tier] / (field * qr + 1.0))
             xb = math.exp(x_bonus * row.count("X"))
             retained[row] = ((pr ** k) * pr * div * xb, pr, qr, row)
 
-        # Hjälp-beam för draw_risk_v3-skyddade matcher så X-golven alltid går att fylla
         if risk_requirements:
             aux_w = max(min(target * 2, 4000), 1024)
-            aux: list[tuple[float, float, float, tuple[str, ...]]] = [(0.0, 1.0, 1.0, ())]
+            aux = [(0.0, 1.0, 1.0, ())]
             for i, m in enumerate(ms):
                 ev_nr = m.event_number
                 prot_i = i in risk_requirements
@@ -1449,22 +1538,97 @@ def _select_draw_risk_rows(
         analysis: DrawAnalysis, ranked: _EVRankedRows,
         draw_risk: bool = True,
         model_v3: bool = False,
+        x_quota: bool = True,
 ) -> list[tuple[float, float, tuple[str, ...]]]:
-    """Välj target rader med deterministiska, gemensamma X-minimigolv."""
-    if not draw_risk:
-        return ranked.rows[:ranked.target]
+    """Välj target rader med deterministiska X-kvoter (1–6 X i v2) och X-golv."""
     use_v3_risk = model_v3 and len(analysis.matches) > 8
+    use_x_quota = use_v3_risk and x_quota
     risk_fn = draw_risk_context_v3 if use_v3_risk else draw_risk_context
     protected = []
-    for index, match in enumerate(analysis.matches):
-        context = risk_fn(match)
-        if context["protected"]:
-            protected.append((
-                index,
-                max(1, int(math.ceil(
-                    ranked.target * context["minimum_x_share"]))),
-            ))
-    if not protected:
+    if draw_risk:
+        for index, match in enumerate(analysis.matches):
+            context = risk_fn(match)
+            if context["protected"]:
+                protected.append((
+                    index,
+                    max(1, int(math.ceil(
+                        ranked.target * context["minimum_x_share"]))),
+                ))
+
+    if use_x_quota:
+        # pool-x3-v2: fördela raderna efter marknadens P(#X) över 1–6 X
+        by_x: dict[int, list[tuple[float, float, tuple[str, ...]]]] = {}
+        for item in ranked.rows:
+            by_x.setdefault(item[2].count("X"), []).append(item)
+        quotas = _largest_remainder_quotas(
+            _x_quota_weights_13(analysis),
+            ranked.target,
+            {count: len(rows) for count, rows in by_x.items()},
+        )
+        quota_left = dict(quotas)
+        chosen: list[tuple[float, float, tuple[str, ...]]] = []
+        chosen_rows: set[tuple[str, ...]] = set()
+        if protected:
+            deficits = {index: amount for index, amount in protected}
+            ranked_with_order = list(enumerate(ranked.rows))
+            while any(deficit > 0 for deficit in deficits.values()):
+                active = {index for index, deficit in deficits.items()
+                          if deficit > 0}
+                # Föredra rader vars X-klass fortfarande har ledig kvot
+                candidates = sorted(
+                    (entry for entry in ranked_with_order
+                     if entry[1][2] not in chosen_rows),
+                    key=lambda entry: (
+                        0 if quota_left.get(entry[1][2].count("X"), 0) > 0 else 1,
+                        -sum(entry[1][2][index] == "X" for index in active),
+                        entry[0]),
+                )
+                progress = False
+                satisfied_one = False
+                for _rank, item in candidates:
+                    hits = [index for index in active if item[2][index] == "X"]
+                    if not hits:
+                        continue
+                    chosen.append(item)
+                    chosen_rows.add(item[2])
+                    xc = item[2].count("X")
+                    if quota_left.get(xc, 0) > 0:
+                        quota_left[xc] -= 1
+                    progress = True
+                    for index in hits:
+                        deficits[index] -= 1
+                        if deficits[index] == 0:
+                            satisfied_one = True
+                    if satisfied_one or len(chosen) >= ranked.target:
+                        break
+                if not progress or len(chosen) >= ranked.target:
+                    break
+        # Fyll återstående kvot per X-klass med de högst rankade raderna
+        for xc in sorted(quota_left):
+            need = quota_left[xc]
+            if need <= 0 or len(chosen) >= ranked.target:
+                continue
+            for item in by_x.get(xc, []):
+                if item[2] in chosen_rows:
+                    continue
+                chosen.append(item)
+                chosen_rows.add(item[2])
+                need -= 1
+                if need == 0 or len(chosen) >= ranked.target:
+                    break
+        # Fallback om någon kvot hade överskott från skyddade matcher
+        if len(chosen) < ranked.target:
+            for item in ranked.rows:
+                if item[2] in chosen_rows:
+                    continue
+                chosen.append(item)
+                chosen_rows.add(item[2])
+                if len(chosen) == ranked.target:
+                    break
+        chosen.sort(key=lambda item: item[0], reverse=True)
+        return chosen
+
+    if not draw_risk or not protected:
         return ranked.rows[:ranked.target]
 
     deficits = {index: amount for index, amount in protected}
@@ -1574,7 +1738,7 @@ def _ev_system_from_rows(analysis: DrawAnalysis, strategy: str, budget: float,
                     if draw_risk else [])
     risk_note = (f" {risk_ver}: X-golv i {len(risk_matches)} "
                  "lågmåls-/hög-X-match(er)." if risk_matches else "")
-    v3_note = (f" [{BUILDER_MODEL_VERSION}: fullt 3^{len(ms)}-sök, X-balansering]"
+    v3_note = (f" [{BUILDER_MODEL_VERSION}: fullt 3^{len(ms)}-sök, X-kvotering 1–6 X]"
                if use_v3_13 else "")
     return System(
         strategy=strategy, system_type="värderader", budget=budget,
@@ -1998,19 +2162,21 @@ def build_ev_system(analysis: DrawAnalysis, strategy: str = "medel",
                     full_universe: bool = False,
                     draw_risk: bool = True,
                     prob_base: str = "svs",
-                    model_v3: bool = True) -> System:
+                    model_v3: bool = True,
+                    x_quota: bool = True) -> System:
     """Ranka konkreta rader efter EV **balanserat mot träffchans** och ta de
     bästa som ryms i budgeten.
 
-    Från 2026-12-04 (pool-x3-v1, model_v3=True): 13-matchsspel söker över hela
-    3^13 utan hårda 12-halvgarderingar, med mild X-balansering och X-skydd v3
-    (implicerad måltotal μ̂ ≤ 2,30). EV rapporteras alltid ärligt."""
+    Från 2026-12-06 (pool-x3-v2, model_v3=True, x_quota=True): 13-matchsspel
+    söker stratifierat över hela 3^13 och kvoterar rader efter marknadens
+    Poisson-binomial P(#X) över 1–6 kryss med normal träffchansvikt och
+    X-skydd v3 (μ̂ ≤ 2,30). EV rapporteras alltid ärligt."""
     ranked = _rank_ev_rows(
         analysis, budget, row_price, value_weight, plan, jackpot,
         full_universe=full_universe, draw_risk=draw_risk,
-        prob_base=prob_base, model_v3=model_v3)
+        prob_base=prob_base, model_v3=model_v3, x_quota=x_quota)
     chosen = _select_draw_risk_rows(
-        analysis, ranked, draw_risk, model_v3=model_v3)
+        analysis, ranked, draw_risk, model_v3=model_v3, x_quota=x_quota)
     system = _ev_system_from_rows(
         analysis, strategy, budget, row_price, jackpot, ranked,
         chosen, draw_risk=draw_risk, model_v3=model_v3)

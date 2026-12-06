@@ -71,13 +71,14 @@ RISK_PROFILES = (("saker", "säker", 0.2),
                  ("medel", "medel", 0.5),
                  ("tuff", "tuff", 0.8))
 BUDGETS = (144.0, 256.0, 512.0, 1024.0)
-# GENERATION 3 (`x3`, 2026-12-04, docs/pool-modell-v3-2026-12-04.md):
-# Tar bort EV_UNIVERSE_CAP-låset (max 4 helgarderingar / 4,8–5,6 st 12-halvor),
-# söker över hela 3^13 med mild X-balansering, enhetlig sharp-först bas och
-# draw_risk_v3 (implicerad måltotal μ̂ ≤ 2,30). Hela Generation 2 (`dr1-*`,
-# `ph5-v4-dr1-*`, `reducedmax-v2-dr1-*`, `mathmax-v2-dr1-*`) pensioneras med
-# all historik 100 % bevarad under sina gamla nycklar.
-CHAMPION_KEY = "x3-b256-medel"
+# GENERATION 4 (`x4`, 2026-12-06, pool-x3-v2):
+# Stratifierad 3^13-beam med exakt marknadskalibrerad X-kvotering (Poisson-
+# binomial P(#X) klippt till 1–6 kryss) och normal träffchansvikt k=2,0·(1−vw).
+# Backtest på 57 avgjorda 13-matchsomgångar: +18 till +27 pp ROI över x3-v1
+# på 256 / 5 000 / 20 000 kr. Generation 3 (`x3-*`, `ph5-v5-x3-*`,
+# `reducedmax-v3-x3-*`) pensioneras orörd som arkiv; `mathmax-v3-x3-*` är
+# oförändrad och fortsätter utan avbrott.
+CHAMPION_KEY = "x4-b256-medel"
 
 # STÄDNINGEN 2026-10-18 (beslut koordinatorn-2026-10-18-stada-poolvarianter,
 # val 0; underlag spel-ai-kompisens P2-granskning). Nycklarna fryses inte
@@ -102,22 +103,32 @@ RETIRED_2026_12_04 = (
     "reducedmax-v2-dr1-b20000-ev50", "reducedmax-v2-dr1-b20000-ev80",
     "mathmax-v2-dr1-b39366-ev50", "mathmax-v2-dr1-b39366-ev80",
 )
+# MODELLBYTET 2026-12-06: Generation 3 (`x3-*` med mild X-bonus) ersätts av
+# Generation 4 (`x4-*` med marknadskalibrerad X-kvotering 1–6 X). `mathmax-v3`
+# är oförändrad och rullar vidare. All x3-historik ligger kvar orörd.
+RETIRED_2026_12_06 = (
+    "x3-b256-medel", "x3-b256-saker", "x3-b512-medel",
+    "ph5-v5-x3-b5000-medel", "ph5-v5-x3-b5000-byggarslump",
+    "ph5-v5-x3-b5000-favoritrad", "ph5-v5-x3-b5000-maxev",
+    "reducedmax-v3-x3-b20000-ev50", "reducedmax-v3-x3-b20000-ev80",
+)
 RETIRED_KEYS = (
     "ev50-medel-vw50", "ev50-tuff-vw80", "ev256-medel-vw50",
     *(f"b{int(budget)}-{slug}" for budget in BUDGETS
       for slug, _strategy, _weight in RISK_PROFILES),
     *RETIRED_2026_10_18,
     *RETIRED_2026_12_04,
+    *RETIRED_2026_12_06,
 )
 # DOLDA men aktiva (samma beslut): fortsätter frysas, settlas och räknas i
 # sina grindar, men visas inte i UI:t (`hidden` i API-svaren). Prövas igen
 # vid n ≥ 40 parade omgångar. Synliga är bara standarderna per nivå
 # (`spelai.frysning.STANDARD_CONFIGS`). Att dölja är inte att pensionera.
 HIDDEN_KEYS = frozenset({
-    "x3-b256-saker",
-    "ph5-v5-x3-b5000-byggarslump", "ph5-v5-x3-b5000-favoritrad",
-    "ph5-v5-x3-b5000-maxev",
-    "reducedmax-v3-x3-b20000-ev80", "mathmax-v3-x3-b39366-ev80",
+    "x4-b256-saker",
+    "ph5-v6-x4-b5000-byggarslump", "ph5-v6-x4-b5000-favoritrad",
+    "ph5-v6-x4-b5000-maxev",
+    "reducedmax-v4-x4-b20000-ev80", "mathmax-v3-x3-b39366-ev80",
 })
 
 RETIRED_BENCHMARKS = tuple(
@@ -138,13 +149,24 @@ BENCHMARKS = tuple(
 BENCHMARKS_V3 = (
     {"key": "x3-b256-saker", "budget": 256.0, "strategy": "säker",
      "value_weight": 0.2, "draw_risk": True, "full_universe": True,
-     "model_v3": True, "primary": False},
+     "model_v3": True, "x_quota": False, "primary": False},
     {"key": "x3-b256-medel", "budget": 256.0, "strategy": "medel",
      "value_weight": 0.5, "draw_risk": True, "full_universe": True,
-     "model_v3": True, "primary": True},
+     "model_v3": True, "x_quota": False, "primary": False},
     {"key": "x3-b512-medel", "budget": 512.0, "strategy": "medel",
      "value_weight": 0.5, "draw_risk": True, "full_universe": True,
-     "model_v3": True, "primary": False},
+     "model_v3": True, "x_quota": False, "primary": False},
+)
+BENCHMARKS_V4 = (
+    {"key": "x4-b256-saker", "budget": 256.0, "strategy": "säker",
+     "value_weight": 0.2, "draw_risk": True, "full_universe": True,
+     "model_v3": True, "x_quota": True, "primary": False},
+    {"key": "x4-b256-medel", "budget": 256.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "full_universe": True,
+     "model_v3": True, "x_quota": True, "primary": True},
+    {"key": "x4-b512-medel", "budget": 512.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "full_universe": True,
+     "model_v3": True, "x_quota": True, "primary": False},
 )
 
 # SANNOLIKHETSBAS-UTMANARE (förregistrerad 2026-09-02, docs/ph3-
@@ -252,12 +274,11 @@ PH5_RETIRED_CONFIGS = (
     {"key": "ph5-v4-dr1-b5000-maxev", "budget": 5000.0,
      "strategy": "maxev", "value_weight": 1.0,
      "method": "maxev", "draw_risk": True, "model_v3": False},
-)
-PH5_FORWARD_CONFIGS = (
     {"key": "ph5-v5-x3-b5000-medel", "budget": 5000.0,
      "strategy": "medel", "value_weight": 0.5,
      "method": "varderader", "draw_risk": True,
-     "full_universe": True, "model_v3": True},
+     "full_universe": True, "model_v3": True, "x_quota": False,
+     "label": "EV medel · v5 före 2026-12-06"},
     {"key": "ph5-v5-x3-b5000-byggarslump", "budget": 5000.0,
      "strategy": "byggarslump", "value_weight": 0.5,
      "method": "byggarslump", "draw_risk": True},
@@ -267,7 +288,23 @@ PH5_FORWARD_CONFIGS = (
     {"key": "ph5-v5-x3-b5000-maxev", "budget": 5000.0,
      "strategy": "maxev", "value_weight": 1.0,
      "method": "maxev", "draw_risk": True,
-     "full_universe": True, "model_v3": True},
+     "full_universe": True, "model_v3": True, "x_quota": False},
+)
+PH5_FORWARD_CONFIGS = (
+    {"key": "ph5-v6-x4-b5000-medel", "budget": 5000.0,
+     "strategy": "medel", "value_weight": 0.5,
+     "method": "varderader", "draw_risk": True,
+     "full_universe": True, "model_v3": True, "x_quota": True},
+    {"key": "ph5-v6-x4-b5000-byggarslump", "budget": 5000.0,
+     "strategy": "byggarslump", "value_weight": 0.5,
+     "method": "byggarslump", "draw_risk": True},
+    {"key": "ph5-v6-x4-b5000-favoritrad", "budget": 5000.0,
+     "strategy": "favoritrad", "value_weight": 0.0,
+     "method": "favoritrad", "draw_risk": False},
+    {"key": "ph5-v6-x4-b5000-maxev", "budget": 5000.0,
+     "strategy": "maxev", "value_weight": 1.0,
+     "method": "maxev", "draw_risk": True,
+     "full_universe": True, "model_v3": True, "x_quota": True},
 )
 
 # 40 000-PILOTEN, AVSLUTAD (förregistrerad 2026-08-26, avslutad 2026-08-29).
@@ -363,18 +400,28 @@ REDUCEDMAX_RETIRED_CONFIGS = (
      "method": "varderader", "label": "EV högt · v2 före 2026-12-04",
      "research_family": "reducedmax", "full_universe": True,
      "draw_risk": True, "model_v3": False},
+    {"key": "reducedmax-v3-x3-b20000-ev50", "budget": float(REDUCED_MAX_ROWS),
+     "strategy": "medel", "value_weight": 0.5,
+     "method": "varderader", "label": "EV medel · v3 före 2026-12-06",
+     "research_family": "reducedmax", "full_universe": True,
+     "draw_risk": True, "model_v3": True, "x_quota": False},
+    {"key": "reducedmax-v3-x3-b20000-ev80", "budget": float(REDUCED_MAX_ROWS),
+     "strategy": "tuff", "value_weight": 0.8,
+     "method": "varderader", "label": "EV högt · v3 före 2026-12-06",
+     "research_family": "reducedmax", "full_universe": True,
+     "draw_risk": True, "model_v3": True, "x_quota": False},
 )
 REDUCEDMAX_FORWARD_CONFIGS = (
-    {"key": "reducedmax-v3-x3-b20000-ev50", "budget": float(REDUCED_MAX_ROWS),
+    {"key": "reducedmax-v4-x4-b20000-ev50", "budget": float(REDUCED_MAX_ROWS),
      "strategy": "medel", "value_weight": 0.5,
      "method": "varderader", "label": "EV medel",
      "research_family": "reducedmax", "full_universe": True,
-     "draw_risk": True, "model_v3": True},
-    {"key": "reducedmax-v3-x3-b20000-ev80", "budget": float(REDUCED_MAX_ROWS),
+     "draw_risk": True, "model_v3": True, "x_quota": True},
+    {"key": "reducedmax-v4-x4-b20000-ev80", "budget": float(REDUCED_MAX_ROWS),
      "strategy": "tuff", "value_weight": 0.8,
      "method": "varderader", "label": "EV högt",
      "research_family": "reducedmax", "full_universe": True,
-     "draw_risk": True, "model_v3": True},
+     "draw_risk": True, "model_v3": True, "x_quota": True},
 )
 LARGE_RESEARCH_FAMILIES = frozenset({"max40", "mathmax", "reducedmax"})
 
@@ -449,13 +496,13 @@ def benchmarks_for(product: str) -> tuple[dict, ...]:
     dyker en konfiguration upp i tabellen som varvet inte längre fryser.
     """
     if product in EIGHT_MATCH_PRODUCTS:
-        family = (*(b for b in (*BENCHMARKS_V3, *BENCHMARKS)
+        family = (*(b for b in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS)
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET),
                   *PROB_BASE_CHALLENGERS,
                   *(b for b in PAYOUT_V2_CHALLENGERS
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET))
     else:
-        family = (*BENCHMARKS_V3, *BENCHMARKS, *PAYOUT_V2_CHALLENGERS)
+        family = (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS, *PAYOUT_V2_CHALLENGERS)
     return _active(family)
 
 
@@ -623,7 +670,8 @@ def _ph5_control_rows(analysis: DrawAnalysis, config: dict,
             value_weight=1.0, plan=_prize_plan(analysis.product),
             jackpot=0.0, full_universe=bool(config.get("full_universe")),
             draw_risk=bool(config.get("draw_risk", True)),
-            model_v3=bool(config.get("model_v3", False)))
+            model_v3=bool(config.get("model_v3", False)),
+            x_quota=bool(config.get("x_quota", False)))
         return [list(row) for row in system.rows]
     if method != "byggarslump":
         raise ValueError(f"okänd PH5-kontroll: {method}")
@@ -669,6 +717,7 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
     Returnerar (rows, n_rows, cost, build_note)."""
     method = bench.get("method", "varderader")
     use_v3 = bool(bench.get("model_v3", False))
+    use_x_quota = bool(bench.get("x_quota", False))
     if method == "varderader":
         system = build_ev_system(
             analysis, bench["strategy"], bench["budget"],
@@ -677,7 +726,8 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
             full_universe=bool(bench.get("full_universe")),
             draw_risk=bool(bench.get("draw_risk", True)),
             prob_base=bench.get("prob_base", "svs"),
-            model_v3=use_v3)
+            model_v3=use_v3,
+            x_quota=use_x_quota)
         rows = system.rows
         n_rows = system.num_rows
         cost = system.cost
@@ -1006,7 +1056,7 @@ def _bench_params(key: str, stored: Optional[dict] = None) -> dict:
     ur nyckelsträngen. Det var just den tolkningen som gjorde `ev50-tuff-vw80`
     oläsbar.
     """
-    for bench in (*BENCHMARKS_V3, *BENCHMARKS, *PROB_BASE_CHALLENGERS,
+    for bench in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS, *PROB_BASE_CHALLENGERS,
                   *PAYOUT_V2_CHALLENGERS):
         if bench["key"] == key:
             return {**bench, "retired": False, "research": False,
@@ -1907,7 +1957,7 @@ def summary(store: Storage) -> dict:
             "promotion_eligible": bench["promotion_eligible"],
             "method": bench["method"],
         })
-    return {"benchmarks": [dict(b) for b in _active((*BENCHMARKS_V3, *BENCHMARKS))],
+    return {"benchmarks": [dict(b) for b in _active((*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS))],
             "research_configs": [dict(c) for c in PH5_FORWARD_CONFIGS],
             "champion_key": CHAMPION_KEY,
             "retired_keys": list(RETIRED_KEYS),
