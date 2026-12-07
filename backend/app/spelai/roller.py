@@ -59,12 +59,19 @@ TYPER = {
     # Nattpasset 2026-11-30 (dödläge #1): Granskaren hade ingen trigger alls,
     # så förregistrerade byten (live-ou-v0.3 m.fl.) väntade i upp till 42 dygn.
     "granskning": ("granskaren", "opus", "high", 30 * 60, 60),
+    # 2026-12-07: löpande omgångsanalys direkt efter varje avgjord 13-matchsomgång
+    # så strukturella byggarfel (t.ex. X-kollaps, dolda spikar, synkfel) fångas
+    # efter omgång 1–2 i stället för att vänta 40 omgångar på BH-FDR.
+    "efteranalys": ("forskaren", "sonnet", "medium", 15 * 60, 35),
 }
 TYP_TEXT = {"motivering": "motivering", "larm": "larmkörning",
             "morgonrunda": "morgonrunda", "forskningspass": "forskningspass",
-            "veckogenomgang": "veckogenomgång", "granskning": "granskning"}
+            "veckogenomgang": "veckogenomgång", "granskning": "granskning",
+            "efteranalys": "efteranalys"}
 
 MOTIVERING_FONSTER = dt.timedelta(hours=2)
+EFTERANALYS_FONSTER = dt.timedelta(days=3)
+EFTERANALYS_PRODUKTER = ("stryktipset", "europatipset")
 LARM_PER_DYGN = 3
 # Vaktens fynd om rollkörningarnas EGET jobb kan ingen rollkörning hantera:
 # kör jobbet inte, körs inget larm; kör det, är fyndet inaktuellt (vakten går
@@ -366,6 +373,62 @@ def _granskningar(conn, now: dt.datetime, agent_repo: Path) -> list[dict]:
     return [_post("granskning", uppgift, prompt)]
 
 
+def _efteranalyser(conn, now: dt.datetime) -> list[dict]:
+    """Löpande omgångsanalys efter varje avgjord 13-matchsomgång (Stryk/Europa).
+
+    Fångar strukturella fel (kryss-kollaps, 0-X-rader, dolda spikar, tidig död
+    på 12/13 rätt, synkfel) direkt efter facit i stället för att anta att nya
+    modellen är bra eller vänta 40 omgångar. Körs högst en gång per omgång.
+    """
+    local = _lokal(now)
+    if not (MORGON_FRAN <= local.hour < SIST):
+        return []
+    has_ledger = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pool_system_ledger'"
+    ).fetchone()
+    if not has_ledger:
+        return []
+    start = tillstand.facit_start(conn)
+    placeholders = ",".join("?" for _ in EFTERANALYS_PRODUKTER)
+    rows = conn.execute(
+        f"SELECT product, draw_number, MAX(settled_at) AS settled_at "
+        f"FROM pool_system_ledger "
+        f"WHERE product IN ({placeholders}) AND settled_at IS NOT NULL "
+        f"GROUP BY product, draw_number",
+        EFTERANALYS_PRODUKTER,
+    ).fetchall()
+    out = []
+    for product, number, settled_at in rows:
+        settled = utc(settled_at)
+        if settled is None or settled > now or now - settled > EFTERANALYS_FONSTER:
+            continue
+        if start is not None and settled < start:
+            continue
+        uppgift = f"efteranalys:{product}:{number}"
+        if _gjord(conn, uppgift, uppgift):
+            continue
+        fil = f"agent/omgangsanalyser/{product}-{number}.md"
+        prompt = (
+            f"Omgångsanalys (Forskaren): {_namn(product)} omg {number} är avgjord. "
+            f"Förutsätt ALDRIG att nuvarande modell är bra bara för att testerna är gröna. "
+            f"Kör först `backend/.venv/bin/python backend/scripts/omgangsanalys.py "
+            f"--product {product} --draw {number}` (läser {DB_I_TEXT} med mode=ro) och "
+            f"granska: (1) krysskalibrering (snitt-X, 0 X, 0–1 X, 4+ X mot marknadens E[#X] "
+            f"och verkligt antal X), (2) koncentration/dolda spikar (≥90 %) och tidig "
+            f"överlevnad på 13/12 rätt, (3) utfall per nivå (256–20 000 kr) samt ev. "
+            f"spelade kuponger, (4) synk mellan standard och agent. "
+            f"Skriv en kort analys till {fil} och en rad i agent/journal.md. "
+            f"Om någon strukturell varning slår ut eller om mönstret ser skevt ut: "
+            f"lägg en konkret hypotes överst i agent/ko.md och lämna vid behov ett "
+            f"`forslag_forbattring` i ~/spel-ai-data/utkorg/ — vänta INTE 40 omgångar "
+            f"med att flagga byggarfel (40-omgångarsgränsen gäller bara bevisad ROI-vinst). "
+            f"{_klocka(now)} {AVSLUT}")
+        out.append((settled, _post("efteranalys", uppgift, prompt,
+                                   produkt=product, omgang=int(number))))
+    out.sort(key=lambda pair: pair[0])
+    return [post for _, post in out]
+
+
 def due(conn, now: dt.datetime, *, vakt_path: Optional[Path] = None,
         lock_path: Optional[Path] = None, agent_data: Path = AGENT_DATA,
         agent_repo: Optional[Path] = None) -> list[dict]:
@@ -380,6 +443,7 @@ def due(conn, now: dt.datetime, *, vakt_path: Optional[Path] = None,
     poster = (_motiveringar(conn, now) + _larm(conn, now, vakt_path)
               + _granskningar(conn, now, agent_repo)
               + _dagligt(conn, now, "morgonrunda", MORGON_FRAN)
+              + _efteranalyser(conn, now)
               + _dagligt(conn, now, "forskningspass", FORSKNING_FRAN)
               + _veckogenomgang(conn, now, agent_data))
     if not poster:

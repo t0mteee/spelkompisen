@@ -603,5 +603,48 @@ class GranskningTests(Base):
         self.assertNotIn("granskning", [p["typ"] for p in self.due(SONDAG_12)])
 
 
+class EfteranalysTests(Base):
+    """Löpande strukturell omgångsanalys efter varje avgjord 13-matchsomgång."""
+
+    def _avgjord(self, product="europatipset", number=2631, settled=None, config="x4-b256-medel"):
+        settled = settled or (SONDAG_12 - dt.timedelta(hours=2))
+        self.conn.execute(
+            "INSERT INTO pool_system_ledger (product, draw_number, horizon, config_key, "
+            "frozen_at, lag_min, timely, code_version, budget, strategy, value_weight, "
+            "n_rows, cost_kr, events_order, rows_text, rows_hash, settled_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (product, number, "h3", config, iso(settled - dt.timedelta(hours=6)),
+             0.0, 1, "test", 256.0, "medel", 0.5, 256, 256.0,
+             "1,2,3,4,5,6,7,8,9,10,11,12,13", "1X21X21X21X21", "h-1", iso(settled)),
+        )
+        self.conn.commit()
+
+    def test_avgjord_13_matchsomgang_ger_efteranalys_en_gang(self):
+        self._avgjord("europatipset", 2631)
+        poster = [p for p in self.due(SONDAG_12) if p["typ"] == "efteranalys"]
+        self.assertEqual(["efteranalys:europatipset:2631"], [p["uppgift"] for p in poster])
+        post = poster[0]
+        self.assertEqual(("forskaren", "sonnet", "medium"),
+                         (post["roll"], post["model"], post["effort"]))
+        self.assertIn("omgangsanalys.py --product europatipset --draw 2631", post["prompt"])
+        self.assertIn("agent/omgangsanalyser/europatipset-2631.md", post["prompt"])
+        roller.run(self.conn, post, runner=self.runner(), now_fn=lambda: SONDAG_12)
+        self.assertEqual([], [p for p in self.due(SONDAG_12) if p["typ"] == "efteranalys"])
+
+    def test_efteranalys_ignorerar_topptipset_gamla_och_natt(self):
+        self._avgjord("topptipset", 4480)
+        self._avgjord("stryktipset", 4970, settled=SONDAG_12 - dt.timedelta(days=5))
+        self.assertEqual([], [p for p in self.due(SONDAG_12) if p["typ"] == "efteranalys"])
+        # Fredag 06:59 svensk tid (efter START): ingen efteranalys före MORGON_FRAN (07:00)
+        tidig = TORSDAG + dt.timedelta(days=1)
+        self._avgjord("stryktipset", 4982, settled=tidig - dt.timedelta(hours=1))
+        self.assertEqual([], [p for p in self.due(tidig) if p["typ"] == "efteranalys"])
+        self.assertEqual(
+            ["efteranalys:stryktipset:4982"],
+            [p["uppgift"] for p in self.due(tidig + dt.timedelta(minutes=1))
+             if p["typ"] == "efteranalys"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

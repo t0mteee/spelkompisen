@@ -1098,3 +1098,11 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
 - En agent i taget i serverns arbetskatalog. Kör aldrig samma datainsamlare samtidigt på
   två datorer (`docs/AI-OVERLAMNING-SERVER.md`).
 - Kör `cli.py gater` innan ett nytt shadow-spår startas: skörda det som är moget först.
+- **Löpande omgångsanalys (Samans order 2026-12-07):** förutsätt ALDRIG att en ny eller
+  driftsatt poolmodell "är bra" bara för att testerna är gröna. Varje avgjord 13-matchsomgång
+  (Stryktipset/Europatipset) ska följas upp med `backend/scripts/omgangsanalys.py` (kört
+  automatiskt av Forskaren via `efteranalys` i `app/spelai/roller.py` samt vid extern
+  uppföljning): kontrollera krysskalibrering (`snitt-X` mot marknadens `E[#X]`, `0 X`-andel,
+  `0–1 X`-andel), koncentration/dolda spikar (≥90 %), tidig överlevnad på 12/13 rätt, spelade
+  kuponger och synk mot `spel-ai-kompisen`. Strukturella byggarfel flaggas direkt efter
+  omgång 1–2 (vänta inte 40 omgångar; 40-omgångarsgränsen gäller bara bevisad ROI-vinst).
