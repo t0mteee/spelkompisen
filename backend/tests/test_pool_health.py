@@ -72,7 +72,7 @@ class PoolHealthTests(unittest.TestCase):
             self.store, now=NOW, products=("stryktipset",))
         freezes = [i for i in rep["issues"] if i["kind"] == "freeze_incomplete"]
         self.assertEqual(1, len(freezes))
-        self.assertIn("h3 har 0/5", freezes[0]["message"])   # 3 standard + 2 payout-v2 utmanare
+        self.assertIn("h3 har 0/5", freezes[0]["message"])   # 3 standard + 2 payout-v3 utmanare
         kinds = {i["kind"] for i in rep["issues"]}
         self.assertIn("ph5_freeze_incomplete", kinds)
         self.assertIn("mathmax_freeze_incomplete", kinds)

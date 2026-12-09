@@ -224,7 +224,6 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
       på utfallet ω_m, egen utspädning k·E[1/(W+k)] och 15 kr-golv via Lazy Greedy."""
     import heapq
     import itertools
-    import random
     from . import builder
 
     row_price = float(analysis.row_price or 1.0)
@@ -321,8 +320,35 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
     if len(raw_pool) <= target:
         return raw_pool, len(raw_pool), len(raw_pool) * row_price, "payout-v2 (hel kandidatpool)"
 
-    # 2) Sampla deterministiska scenarier ω_m ~ P och förberäkna fältets λ_{c,m}
-    rng = random.Random(seed if seed is not None else (getattr(analysis, "draw_number", 0) or 20261201))
+    selected_idxs = lazy_greedy_select(
+        raw_pool, probs, streck, pools, field, kappa, base_wealth, target,
+        n_scenarios=n_scenarios,
+        seed=(seed if seed is not None
+              else (getattr(analysis, "draw_number", 0) or 20261201)))
+    chosen = [raw_pool[i] for i in selected_idxs]
+    return chosen, len(chosen), len(chosen) * row_price, (
+        f"payout-v2 Lazy Greedy log-nytta ({n_scenarios} scenarier, B={int(bankroll)} kr)")
+
+
+def lazy_greedy_select(raw_pool: list[tuple[str, ...]],
+                       probs: list[dict[str, float]],
+                       streck: list[dict[str, float]],
+                       pools: dict[int, float], field: float,
+                       kappa: dict[int, float], base_wealth: float,
+                       target: int, *, n_scenarios: int, seed: int,
+                       class_of=None,
+                       quotas: Optional[dict[int, int]] = None) -> list[int]:
+    """Submodulär Lazy Greedy på J(S) = (1/M) Σ_m log(B − C + X_m(S)).
+
+    Delas av payout-v2 (utan kvoter) och payout-v3 (`class_of` + `quotas`: en
+    partitionsmatroid, högst `quotas[c]` rader i klass c — x4:s X-kvot). Utan
+    kvoter är urvalet byte-identiskt med payout-v2:s ursprungliga 13-matchsväg."""
+    import heapq
+    import random
+
+    n = len(probs)
+    # Sampla deterministiska scenarier ω_m ~ P och förberäkna fältets λ_{c,m}
+    rng = random.Random(seed)
     pay_levels = sorted(lvl for lvl, pv in pools.items() if pv > 0)
     min_pay = min(pay_levels)
     sign_bit = {"1": 1, "X": 2, "2": 4}
@@ -360,7 +386,7 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
                 hits.append((m_idx, c))
         cand_hits.append(hits)
 
-    # 3) Submodulär Lazy Greedy på J(S) = (1/M) Σ log(B - C + X_m(S))
+    # Submodulär Lazy Greedy på J(S) = (1/M) Σ log(B - C + X_m(S))
     scen_payout = [0.0] * n_scenarios
     scen_k: list[dict[int, int]] = [{lvl: 0 for lvl in pay_levels} for _ in range(n_scenarios)]
 
@@ -381,12 +407,15 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
     for c_idx in range(len(raw_pool)):
         heapq.heappush(heap, (-marginal_gain(c_idx), 0, c_idx))
 
+    quota_left = dict(quotas) if quotas is not None else None
     selected_idxs: list[int] = []
     for step in range(1, target + 1):
         if not heap:
             break
         while heap:
             neg_g, computed_step, c_idx = heapq.heappop(heap)
+            if quota_left is not None and quota_left.get(class_of(raw_pool[c_idx]), 0) <= 0:
+                continue   # klassens kvot är fylld — raden kan aldrig väljas
             if computed_step == step - 1 or not heap:
                 selected_idxs.append(c_idx)
                 for m_idx, lvl in cand_hits[c_idx]:
@@ -396,6 +425,8 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
                     p_new = expected_own_payout(pools[lvl], lam, k_cur + 1)
                     scen_k[m_idx][lvl] = k_cur + 1
                     scen_payout[m_idx] += (p_new - p_old)
+                if quota_left is not None:
+                    quota_left[class_of(raw_pool[c_idx])] -= 1
                 break
             new_g = marginal_gain(c_idx)
             if -new_g <= heap[0][0]:
@@ -407,9 +438,9 @@ def build_payout_v2_rows(analysis, budget: float, plan: Optional[dict],
                     p_new = expected_own_payout(pools[lvl], lam, k_cur + 1)
                     scen_k[m_idx][lvl] = k_cur + 1
                     scen_payout[m_idx] += (p_new - p_old)
+                if quota_left is not None:
+                    quota_left[class_of(raw_pool[c_idx])] -= 1
                 break
             heapq.heappush(heap, (-new_g, step - 1, c_idx))
 
-    chosen = [raw_pool[i] for i in selected_idxs]
-    return chosen, len(chosen), len(chosen) * row_price, (
-        f"payout-v2 Lazy Greedy log-nytta ({n_scenarios} scenarier, B={int(bankroll)} kr)")
+    return selected_idxs

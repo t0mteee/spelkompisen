@@ -194,6 +194,27 @@ PAYOUT_V2_CHALLENGERS = (
      "value_weight": 0.5, "draw_risk": True, "primary": False,
      "method": "payout_v2"},
 )
+# PAYOUT-V2 STOPPAD PÅ 13 MATCHER (beslut forskaren-2026-12-09-payout-v2-
+# krysskollaps, val 0). 13-matchsvägen byggde egna kandidater utan x4:s X-kvot
+# (1,15 X per rad mot marknadens 3,09; 23 % rader med 0 X), så jämförelsen mot
+# championen blev en jämförelse av kryssprofil. payout-v2 fortsätter på
+# 8-matchsspelen; dess 13-matchsrader ligger kvar orörda och redovisas som
+# pensionerade för de produkterna (`retired_for`). Nycklarna är globala, så
+# pensioneringen är per produkt, aldrig i RETIRED_KEYS.
+PAYOUT_V2_STOPPED_PRODUCTS = frozenset({"stryktipset", "europatipset"})
+PAYOUT_V2_KEYS = frozenset(b["key"] for b in PAYOUT_V2_CHALLENGERS)
+# PAYOUT-V3-UTMANARE (samma beslut): payout-v2:s utdelningsmodell och Lazy
+# Greedy på x4:s kandidater med x4:s X-kvot (1–6 X) som partitionsmatroid.
+# Bara 13-matchsspel; mäts som payout-v2 (parat, ≥ 40 omgångar, BH-FDR).
+# app/pool_payout_v3.py, docs/ph3-payout-v2-forregistrering.md.
+PAYOUT_V3_CHALLENGERS = (
+    {"key": "payout-v3-b256-medel", "budget": 256.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "primary": False,
+     "method": "payout_v3"},
+    {"key": "payout-v3-b512-medel", "budget": 512.0, "strategy": "medel",
+     "value_weight": 0.5, "draw_risk": True, "primary": False,
+     "method": "payout_v3"},
+)
 
 # PH5 FORWARD, RESEARCH-ONLY (förregistrerat 2026-08-15 före omgång 4966).
 #
@@ -502,8 +523,17 @@ def benchmarks_for(product: str) -> tuple[dict, ...]:
                   *(b for b in PAYOUT_V2_CHALLENGERS
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET))
     else:
-        family = (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS, *PAYOUT_V2_CHALLENGERS)
+        family = (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS,
+                  *(b for b in PAYOUT_V2_CHALLENGERS
+                    if product not in PAYOUT_V2_STOPPED_PRODUCTS),
+                  *PAYOUT_V3_CHALLENGERS)
     return _active(family)
+
+
+def retired_for(product: str, key: str) -> bool:
+    """Pensionerad för just den här produkten (globalt eller per produkt)."""
+    return key in RETIRED_KEYS or (
+        key in PAYOUT_V2_KEYS and product in PAYOUT_V2_STOPPED_PRODUCTS)
 
 
 def _active(configs: tuple[dict, ...]) -> tuple[dict, ...]:
@@ -750,6 +780,10 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
     elif method == "payout_v2":
         from . import pool_payout_v2
         rows, n_rows, cost, build_note = pool_payout_v2.build_payout_v2_rows(
+            analysis, bench["budget"], plan, jackpot=jp)
+    elif method == "payout_v3":
+        from . import pool_payout_v3
+        rows, n_rows, cost, build_note = pool_payout_v3.build_payout_v3_rows(
             analysis, bench["budget"], plan, jackpot=jp)
     elif method == "poolopt":
         rows = _poolopt_rows(analysis, bench, plan)
@@ -1038,10 +1072,13 @@ def settle_pending(store: Storage, now: Optional[dt.datetime] = None) -> dict:
     return report
 
 
-def _bench(key: str, stored: Optional[dict] = None) -> dict:
-    """`_bench_params` plus pensionering och dold-markering per nyckel."""
+def _bench(key: str, stored: Optional[dict] = None,
+           product: Optional[str] = None) -> dict:
+    """`_bench_params` plus pensionering och dold-markering per nyckel.
+    Med `product` räknas även pensionering per produkt (`retired_for`)."""
     bench = _bench_params(key, stored)
-    if key in RETIRED_KEYS:
+    if key in RETIRED_KEYS or (product is not None
+                               and retired_for(product, key)):
         bench.update(primary=False, retired=True, promotion_eligible=False)
     bench["hidden"] = key in HIDDEN_KEYS
     return bench
@@ -1057,7 +1094,7 @@ def _bench_params(key: str, stored: Optional[dict] = None) -> dict:
     oläsbar.
     """
     for bench in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS, *PROB_BASE_CHALLENGERS,
-                  *PAYOUT_V2_CHALLENGERS):
+                  *PAYOUT_V2_CHALLENGERS, *PAYOUT_V3_CHALLENGERS):
         if bench["key"] == key:
             return {**bench, "retired": False, "research": False,
                     "promotion_eligible": True,
@@ -1378,7 +1415,7 @@ def system_detail(store: Storage, product: str, draw_number: int,
      payout_complete, roi, settle_note, turnover_used, turnover_basis,
      build_note) = row
     bench = _bench(config_key, {"budget": budget, "strategy": strategy,
-                                "value_weight": value_weight})
+                                "value_weight": value_weight}, product)
     draw_risk_applied = bool(bench.get("draw_risk", False))
 
     order = [int(n) for n in (events_order or "").split(",") if n]
@@ -1637,7 +1674,7 @@ def _research_overview(
         bench = _bench(row[3], {
             "budget": row[8], "strategy": row[9],
             "value_weight": row[10],
-        })
+        }, row[0])
         event_order = [int(value) for value in (row[19] or "").split(",")
                        if value]
         system_rows = _decode_rows(row[20])
@@ -1876,7 +1913,7 @@ def summary(store: Storage) -> dict:
          n_unresolvable, n_cancelled, n_payout_incomplete, cost, payout, best,
          budget, strategy, value_weight, latest_frozen) = row
         if not any(b["key"] == key for b in benchmarks_for(product)) \
-                and key not in RETIRED_KEYS \
+                and not retired_for(product, key) \
                 and not any(c["key"] == key
                             for c in research_configs_for(product)) \
                 and not any(c["key"] == key for c in (
@@ -1888,7 +1925,7 @@ def summary(store: Storage) -> dict:
             # nycklar är ett eget, redan hanterat fall.
             continue
         bench = _bench(key, {"budget": budget, "strategy": strategy,
-                             "value_weight": value_weight})
+                             "value_weight": value_weight}, product)
         latest = latest_by_group.get((product, key, horizon), {})
         out.append({
             "product": product, "config_key": key, "horizon": horizon,
@@ -1936,7 +1973,7 @@ def summary(store: Storage) -> dict:
             "ON d.product=l.product AND d.draw_number=l.draw_number "
             "ORDER BY l.frozen_at DESC LIMIT 200"):
         bench = _bench(r[3], {"budget": r[16], "strategy": r[17],
-                              "value_weight": r[18]})
+                              "value_weight": r[18]}, r[0])
         recent.append({
             "product": r[0], "draw_number": r[1], "horizon": r[2],
             "horizon_minutes": FREEZE_HORIZONS.get(r[2], (None, None))[0],

@@ -141,7 +141,8 @@ def _open_coupons(store: Storage) -> dict[str, int]:
                 "max40": psl.MAX40_RETIRED_CONFIGS,
                 "standard": (*psl.BENCHMARKS_V4, *psl.BENCHMARKS_V3, *psl.BENCHMARKS,
                              *psl.RETIRED_BENCHMARKS, *psl.PROB_BASE_CHALLENGERS,
-                             *psl.PAYOUT_V2_CHALLENGERS)}
+                             *psl.PAYOUT_V2_CHALLENGERS,
+                             *psl.PAYOUT_V3_CHALLENGERS)}
     key_to_test = {}
     for test_id, configs in families.items():
         for config in configs:

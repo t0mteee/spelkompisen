@@ -404,8 +404,9 @@ class SystemLedgerTests(unittest.TestCase):
         self.assertEqual(4, len(rows))
         self.assertTrue(all((r[1], r[2]) == (5000, 5000.0) for r in rows))
         self.assertEqual(4, len({r[3] for r in rows}))
-        # Modellbyte 2026-12-04 (pool-x3-v1) + payout-v2-utmanare:
-        # x3 256 medel (champion), x3 256 säker (dold), x3 512 medel, payout-v2 256 & 512.
+        # Modellbyte 2026-12-06 (x4) + payout-v3-utmanare (payout-v2 stoppad
+        # på 13 matcher 2026-12-09): x4 256 medel (champion), x4 256 säker
+        # (dold), x4 512 medel, payout-v3 256 & 512.
         self.assertEqual(5, len(pool_system_ledger.benchmarks_for("stryktipset")))
         self.assertEqual((), pool_system_ledger.research_configs_for(
             "stryktipset", draw.draw_number - 1))
@@ -619,13 +620,18 @@ class SystemLedgerTests(unittest.TestCase):
         # Taket filtrerar fortfarande generationens definition: en b1024-nyckel
         # kan aldrig bli en Topptipset-frysning även om den återinfördes.
         self.assertIn(1024.0, {b["budget"] for b in pool_system_ledger.BENCHMARKS})
-        # Efter städningen 2026-10-18 + payout-v2-utmanare (2026-12-01) delar
-        # alla spel samma fem nycklar.
-        for product in ("stryktipset", "europatipset", "topptipset"):
+        # Efter städningen 2026-10-18 + payout-utmanarna: 8-matchsspelen kör
+        # payout-v2, 13-matchsspelen payout-v3 (beslut forskaren-2026-12-09-
+        # payout-v2-krysskollaps, val 0).
+        for product in ("stryktipset", "europatipset"):
             self.assertEqual(
                 ["x4-b256-saker", "x4-b256-medel", "x4-b512-medel",
-                 "payout-v2-b256-medel", "payout-v2-b512-medel"],
+                 "payout-v3-b256-medel", "payout-v3-b512-medel"],
                 [b["key"] for b in pool_system_ledger.benchmarks_for(product)])
+        self.assertEqual(
+            ["x4-b256-saker", "x4-b256-medel", "x4-b512-medel",
+             "payout-v2-b256-medel", "payout-v2-b512-medel"],
+            [b["key"] for b in pool_system_ledger.benchmarks_for("topptipset")])
         # Championen måste överleva taket i ALLA produkter, annars har
         # rapporten ingen baslinje att jämföra mot.
         for product in ("topptipset", "stryktipset"):
@@ -740,6 +746,38 @@ class ChampionReportTests(unittest.TestCase):
         self.assertEqual("tuff", group["strategy"])
         self.assertEqual(0.8, group["value_weight"])
         self.assertFalse(group["primary"])
+
+
+    def test_payout_v2_pa_13_matcher_ar_pensionerad_och_raderna_kvar(self):
+        """Beslut forskaren-2026-12-09-payout-v2-krysskollaps, val 0: payout-v2
+        stoppas på Stryk/Europa men fortsätter på 8 matcher; gamla rader står
+        kvar som pensionerade, payout-v3 tar 13-matchsplatsen i jämförelsen."""
+        champion = pool_system_ledger.CHAMPION_KEY
+        for product in ("stryktipset", "topptipset"):
+            for draw in (1, 2, 3):
+                self._row(champion, draw, 256.0, 0.0, product=product)
+                self._row("payout-v2-b256-medel", draw, 256.0, 100.0,
+                          product=product)
+        self._row("payout-v3-b256-medel", 1, 256.0, 50.0,
+                  product="stryktipset")
+        groups = {(g["product"], g["config_key"]): g for g in
+                  pool_system_ledger.summary(self.store)["groups"]}
+        stryk_v2 = groups[("stryktipset", "payout-v2-b256-medel")]
+        self.assertTrue(stryk_v2["retired"])
+        self.assertEqual(3, stryk_v2["n_frozen"])
+        self.assertFalse(groups[("topptipset", "payout-v2-b256-medel")]["retired"])
+        self.assertFalse(groups[("stryktipset", "payout-v3-b256-medel")]["retired"])
+        self.assertTrue(pool_system_ledger.retired_for(
+            "europatipset", "payout-v2-b512-medel"))
+        self.assertFalse(pool_system_ledger.retired_for(
+            "topptipsetextra", "payout-v2-b512-medel"))
+
+        report = pool_system_ledger.champion_report(self.store)
+        keys = {(r["product"], c["config_key"]) for r in report["rows"]
+                for c in r["challengers"]}
+        self.assertIn(("topptipset", "payout-v2-b256-medel"), keys)
+        self.assertNotIn(("stryktipset", "payout-v2-b256-medel"), keys)
+        self.assertIn(("stryktipset", "payout-v3-b256-medel"), keys)
 
 
 class SystemDetailTests(unittest.TestCase):

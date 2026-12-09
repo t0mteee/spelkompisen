@@ -437,6 +437,13 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   512 (3^8 = 6 561 rader; 1 024 vore mattbombning). En `config_key` ändras aldrig i
   efterhand — nya nycklar räcker, ingen migrering. Championen MÅSTE spegla appens
   budgetreglage. Promotion kräver BH-FDR över hela utmanarfamiljen OCH ≥ 40 parade omgångar.
+- **PAYOUT-UTMANARNA (beslut forskaren-2026-12-09-payout-v2-krysskollaps, val 0):**
+  payout-v2 mäts bara på 8 matcher; på Stryk/Europa är den pensionerad PER PRODUKT
+  (`PAYOUT_V2_STOPPED_PRODUCTS`, `retired_for` — nycklarna är globala, så aldrig i
+  `RETIRED_KEYS`). 13 matcher mäts av `payout-v3-*` (`app/pool_payout_v3.py`): x4:s
+  kandidater och X-kvot + payout-v2:s utdelningsmodell och Lazy Greedy
+  (`pool_payout_v2.lazy_greedy_select`, delad). En utmanare ska använda championens
+  kandidatgenerering — byts championen är det en ny utmanarversion, aldrig en ändring.
 - **STÄDNINGEN 2026-10-18 (beslut koordinatorn-2026-10-18-stada-poolvarianter, val 0):**
   `RETIRED_KEYS` fick 13 nycklar (`RETIRED_2026_10_18`: tuff på alla budgetar, 144 och
   1 024 kr, 512 säker, `dr1-b256-medel-sharp`, de tre `poolopt`-armarna). `benchmarks_for`
