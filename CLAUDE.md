@@ -444,6 +444,11 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   kandidater och X-kvot + payout-v2:s utdelningsmodell och Lazy Greedy
   (`pool_payout_v2.lazy_greedy_select`, delad). En utmanare ska använda championens
   kandidatgenerering — byts championen är det en ny utmanarversion, aldrig en ändring.
+- **MATHMAX-V4 VÄNTAR PÅ GRANSKAREN (beslut forskaren-2026-12-10-mathmax-v3-dubblett,
+  val 1):** i `mathmax-v3` läser byggaren aldrig värdevikten, så `-ev80` = `-ev50`.
+  Ersättaren `mathmax-v4-x3-b39366-ev80` (halvgarderingens andra tecken på värde,
+  `value_half`) står i `MATHMAX_PENDING_CONFIGS` och fryses INTE förrän Granskaren
+  godkänt `docs/ph3-mathmax-v4-forregistrering.md`; aktiveringen där är en commit.
 - **STÄDNINGEN 2026-10-18 (beslut koordinatorn-2026-10-18-stada-poolvarianter, val 0):**
   `RETIRED_KEYS` fick 13 nycklar (`RETIRED_2026_10_18`: tuff på alla budgetar, 144 och
   1 024 kr, 512 säker, `dr1-b256-medel-sharp`, de tre `poolopt`-armarna). `benchmarks_for`

@@ -402,6 +402,22 @@ MATHMAX_FORWARD_CONFIGS = (
      "method": "matematiskt", "label": "EV högt",
      "research_family": "mathmax", "draw_risk": True, "model_v3": True},
 )
+# MATHMAX-V4, VÄNTAR PÅ GRANSKAREN (beslut forskaren-2026-12-10-mathmax-v3-
+# dubblett, val 1; docs/ph3-mathmax-v4-forregistrering.md). I mathmax-v3 läser
+# byggaren aldrig värdevikten, så `-ev80` ger samma rows_hash som `-ev50` i
+# varje frysning och paret är ett test utan information. Ersättaren väljer
+# halvgarderingens andra tecken på värde (`builder.MATHMAX_VALUE_HALF_VERSION`).
+# Den FRYSES INTE förrän Granskaren godkänt förregistreringen; då flyttas den
+# in i MATHMAX_FORWARD_CONFIGS och `mathmax-v3-x3-b39366-ev80` in i
+# RETIRED_KEYS i samma commit (aktiveringen i förregistreringen). Tills dess
+# fryses ev80 som förut, så 39 366 kr aldrig står utan par i grinden.
+MATHMAX_PENDING_CONFIGS = (
+    {"key": "mathmax-v4-x3-b39366-ev80", "budget": float(MATH_MAX_ROWS),
+     "strategy": "tuff", "value_weight": 0.8,
+     "method": "matematiskt", "label": "EV högt · värdehalv",
+     "research_family": "mathmax", "draw_risk": True, "model_v3": True,
+     "value_half": True},
+)
 REDUCEDMAX_RETIRED_CONFIGS = (
     {"key": "reducedmax-v1-b20000-ev50", "budget": 20000.0,
      "strategy": "medel", "value_weight": 0.5,
@@ -772,7 +788,8 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
             row_price=analysis.row_price or 1.0,
             value_weight=bench["value_weight"],
             draw_risk=bool(bench.get("draw_risk", True)),
-            model_v3=use_v3)
+            model_v3=use_v3,
+            value_half=bool(bench.get("value_half", False)))
         rows = system.rows
         n_rows = system.num_rows
         cost = system.cost

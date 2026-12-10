@@ -638,22 +638,38 @@ def build_ev_math_system(analysis: DrawAnalysis, strategy: str = "medel",
     )
 
 
+# Halvgarderingens andra tecken på värde (förregistrerad 2026-12-10,
+# docs/ph3-mathmax-v4-forregistrering.md). Bär utmanaren
+# `mathmax-v4-x3-b39366-ev80`; ändras regeln är det en ny version.
+MATHMAX_VALUE_HALF_VERSION = "mathmax-halv-varde-v1"
+
+
 def build_max_math_system(analysis: DrawAnalysis, strategy: str = "medel",
                           row_price: float = ROW_PRICE,
                           value_weight: float = 0.5,
                           draw_risk: bool = True,
-                          model_v3: bool = True) -> System:
+                          model_v3: bool = True,
+                          value_half: bool = False) -> System:
     """Bygg det matematiska 39 366-raderssystemet (3 spikar, 1 halv, 9 hela).
 
     I pool-x3-v1 (model_v3=True, 2026-12-04): spikarna väljs på faktisk
     sannolikhet först (aldrig <50 %-värdeskrällar som tvångsspik),
     draw_risk_context_v3 (implicerad måltotal μ̂ ≤ 2,30) skyddar mot spik och
     halvgarderingen inkluderar alltid X när P(X) ≥ 0,26 eller skyddad.
+    Den vägen läser varken `value_weight` eller `strategy`.
+
+    `value_half` (`MATHMAX_VALUE_HALF_VERSION`, bara med model_v3, beslut
+    forskaren-2026-12-10-mathmax-v3-dubblett): halvgarderingens ANDRA tecken
+    väljs på `_sign_score(…, value_weight)` bland de två tecken som inte är
+    matchens mest sannolika. Spikar, spiktecken, vilken match som
+    halvgarderas, det mest sannolika tecknet och X-regeln är oförändrade.
     """
     if len(analysis.matches) != MAX_MATH_MATCHES:
         raise ValueError(
             f"matematiskt max kräver {MAX_MATH_MATCHES} matcher")
 
+    if value_half and not model_v3:
+        raise ValueError("value_half kräver model_v3")
     cfg = STRATEGIES[strategy]
     risk_fn = draw_risk_context_v3 if model_v3 else draw_risk_context
 
@@ -707,6 +723,10 @@ def build_max_math_system(analysis: DrawAnalysis, strategy: str = "medel",
                 top2 = sorted(
                     SIGNS, key=lambda s: _selection_probability(m, s),
                     reverse=True)[:2]
+                if value_half:
+                    top2 = [top2[0], max(
+                        (s for s in SIGNS if s != top2[0]),
+                        key=lambda s: _sign_score(m, s, value_weight))]
                 px = _selection_probability(m, "X")
                 if (draw_risk and (px >= 0.26 or risk_fn(m)["protected"])
                         and "X" not in top2):
@@ -727,6 +747,9 @@ def build_max_math_system(analysis: DrawAnalysis, strategy: str = "medel",
             f"matematiskt max gav {len(rows)} i stället för {MAX_MATH_ROWS}")
     ver_tag = (f"{BUILDER_MODEL_VERSION} · {DRAW_RISK_VERSION_V3}"
                if model_v3 else DRAW_RISK_VERSION)
+    if model_v3 and value_half:
+        ver_tag += (f" · {MATHMAX_VALUE_HALF_VERSION} "
+                    f"(värdevikt {value_weight:g})")
     return System(
         strategy=strategy, system_type="matematiskt", budget=float(MAX_MATH_ROWS),
         row_price=row_price, num_rows=MAX_MATH_ROWS,

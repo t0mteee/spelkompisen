@@ -471,6 +471,32 @@ class SystemLedgerTests(unittest.TestCase):
                 "topptipset", 99999))
         self.assertNotIn("max40", at_start)  # piloten är avslutad
 
+    def test_mathmax_v4_vantar_pa_granskaren_och_fryses_inte(self):
+        # Beslut forskaren-2026-12-10-mathmax-v3-dubblett, val 1: definierad
+        # och förregistrerad, men aldrig schemalagd förrän Granskaren godkänt.
+        pending = {c["key"] for c in pool_system_ledger.MATHMAX_PENDING_CONFIGS}
+        self.assertEqual({"mathmax-v4-x3-b39366-ev80"}, pending)
+        for product in pool_system_ledger.MAX_TEST_PRODUCTS:
+            keys = {c["key"] for c in pool_system_ledger.research_configs_for(
+                product, 99999)}
+            self.assertFalse(pending & keys)
+            self.assertIn("mathmax-v3-x3-b39366-ev80", keys)
+        self.assertFalse(pending & set(pool_system_ledger.RETIRED_KEYS))
+
+    def test_build_config_rows_skickar_vardehalven_till_byggaren(self):
+        draw = _draw_fixture(
+            NOW + dt.timedelta(hours=4), n_events=13, product="stryktipset")
+        analysis = analyze_draw(draw, {}, {})
+        config = pool_system_ledger.MATHMAX_PENDING_CONFIGS[0]
+        with patch.object(pool_system_ledger, "build_max_math_system",
+                          wraps=builder.build_max_math_system) as spy:
+            rows, n_rows, _cost, note = pool_system_ledger.build_config_rows(
+                analysis, config, "h3", None, 0.0)
+        self.assertTrue(spy.call_args.kwargs["value_half"])
+        self.assertEqual(0.8, spy.call_args.kwargs["value_weight"])
+        self.assertEqual(39366, n_rows)
+        self.assertIn(builder.MATHMAX_VALUE_HALF_VERSION, note)
+
     def test_matematiskt_max_ar_3_spik_1_halv_9_hel_39366(self):
         draw = _draw_fixture(
             NOW + dt.timedelta(hours=4), n_events=13,

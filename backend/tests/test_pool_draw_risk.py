@@ -183,5 +183,78 @@ class DrawRiskBuilderTests(unittest.TestCase):
         self.assertNotEqual("spik", roles[1])
 
 
+
+class MathmaxValueHalfTests(unittest.TestCase):
+    """Beslut forskaren-2026-12-10-mathmax-v3-dubblett, val 1: i mathmax-v3
+    läses aldrig värdevikten, så ev50 och ev80 är samma rader. Utmanaren
+    `mathmax-halv-varde-v1` låter värdevikten välja halvgarderingens andra
+    tecken och rör inget annat."""
+
+    def _analysis(self):
+        probabilities = [(0.80 - index * 0.01, 0.14, 0.06 + index * 0.01)
+                         for index in range(13)]
+        return _analysis(probabilities, [3.0] * 13)
+
+    @staticmethod
+    def _half(system):
+        halves = [p for p in system.picks if p.role == "halvgardering"]
+        assert len(halves) == 1
+        return halves[0]
+
+    def test_v3_lasar_inte_vardevikten_dubbletten_ar_belagd(self):
+        analysis = self._analysis()
+        ev50 = build_max_math_system(analysis, "medel", value_weight=0.5)
+        ev80 = build_max_math_system(analysis, "tuff", value_weight=0.8)
+        self.assertEqual(ev50.rows, ev80.rows)
+
+    def test_vardevikten_valjer_halvgarderingens_andra_tecken(self):
+        analysis = self._analysis()
+        base = build_max_math_system(analysis, "medel", value_weight=0.5)
+        half = self._half(base)
+        self.assertEqual(["1", "X"], half.signs)
+        match = next(m for m in analysis.matches
+                     if m.event_number == half.event_number)
+        # Folket understräcker bortalaget: värdet lyfter 2 före X.
+        match.outcomes["2"].streck = match.outcomes["2"].sharp_prob * 40
+        before = build_max_math_system(analysis, "tuff", value_weight=0.8)
+        after = build_max_math_system(analysis, "tuff", value_weight=0.8,
+                                      value_half=True)
+
+        self.assertEqual(base.rows, before.rows)
+        self.assertEqual(["1", "2"], self._half(after).signs)
+        self.assertEqual(half.event_number, self._half(after).event_number)
+        self.assertEqual(
+            {(p.event_number, tuple(p.signs)) for p in base.picks
+             if p.role != "halvgardering"},
+            {(p.event_number, tuple(p.signs)) for p in after.picks
+             if p.role != "halvgardering"})
+        self.assertEqual(39_366, len({tuple(row) for row in after.rows}))
+        self.assertIn("mathmax-halv-varde-v1", after.note)
+        # Värdevikt 0 ger ren sannolikhet igen: samma rader som standarden.
+        zero = build_max_math_system(analysis, "tuff", value_weight=0.0,
+                                     value_half=True)
+        self.assertEqual(base.rows, zero.rows)
+
+    def test_x_regeln_galler_fortfarande(self):
+        def build(x_probability):
+            probabilities = [(0.60 - index * 0.01, 0.25, 0.15 + index * 0.01)
+                             for index in range(13)]
+            # Match 4 halvgarderas; P(X) ≥ 0,26 ska hålla kvar X.
+            probabilities[3] = (0.57, x_probability, 0.43 - x_probability)
+            analysis = _analysis(probabilities, [3.0] * 13)
+            analysis.matches[3].outcomes["2"].streck = 2.0
+            return self._half(build_max_math_system(
+                analysis, "tuff", value_weight=0.8, value_half=True))
+
+        below, at = build(0.25), build(0.26)
+        self.assertEqual((4, ["1", "2"]), (below.event_number, below.signs))
+        self.assertEqual((4, ["1", "X"]), (at.event_number, at.signs))
+
+    def test_kraver_model_v3(self):
+        with self.assertRaises(ValueError):
+            build_max_math_system(self._analysis(), value_half=True,
+                                  model_v3=False)
+
+
 if __name__ == "__main__":
     unittest.main()
