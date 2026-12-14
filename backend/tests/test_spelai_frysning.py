@@ -325,11 +325,11 @@ class TickTests(_Base):
             utkorg=Path(self.tmp.name) / "utkorg",
             sender=lambda *a: sent.append(a) or True, topic_name="test-amne")
         self.assertEqual(1, report["frysning"]["frysta"])
-        # 30m-förslaget frystes; 6h-fönstret passerade utan paket ⇒ missat
+        # 30m-förslaget frystes (tyst när allt går bra); 6h-fönstret passerade utan paket ⇒ missat
         self.assertEqual(2, report["missat"]["missat"])
-        self.assertEqual({"Poolförslag klart", "Poolförslag missat"},
+        self.assertEqual({"Poolförslag missat"},
                          {args[1] for args in sent})
-        self.assertEqual(2, report["notiser"]["skickade"])
+        self.assertEqual(1, report["notiser"]["skickade"])
 
 
 if __name__ == "__main__":

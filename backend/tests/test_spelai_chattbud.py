@@ -230,17 +230,17 @@ class SkickaTests(unittest.TestCase):
                                  "ORDER BY id", (kind,)).fetchall()
 
     def test_levererar_en_gang_och_aldrig_igen(self):
-        self.handelse("roll_klar", "morgonrunda:2026-10-03",
-                      {"typ": "morgonrunda", "sammanfattning": "Inga fel."}, DAG,
+        self.handelse("roll_fel", "morgonrunda:2026-10-03",
+                      {"typ": "morgonrunda", "status": "fel"}, DAG,
                       "roll_slut:morgonrunda:2026-10-03")
-        self.forslag("30m", DAG, DAG + dt.timedelta(minutes=30))
+        self.forslag("30m", DAG, DAG + dt.timedelta(minutes=30), agent="ogiltigt")
         runner = FejkRunner()
         rep = chattbud.skicka(self.conn, now=DAG, runner=runner, repo=REPO)
         self.assertEqual({"skickade": 2, "mal": MAL}, rep)
         self.assertEqual(1, len(runner.bud))
         prompt = runner.bud[0][-1]
         self.assertIn("Poolförslag klart — Stryktipset 4973", prompt)
-        self.assertIn("Agenten: morgonrunda klar — Inga fel.", prompt)
+        self.assertIn("Agenten: morgonrunda misslyckades", prompt)
         self.assertNotIn("1X21X2", prompt)
         self.assertEqual(2, len(self.handelser("chatt")))
         leverans = json.loads(self.handelser("chatt_leverans")[0][1])
@@ -271,8 +271,8 @@ class SkickaTests(unittest.TestCase):
         self.assertNotIn("Topptipset", runner.bud[0][-1])
 
     def test_tysta_timmar_skjuter_upp_men_beslut_med_sista_tid_gar_fram(self):
-        self.handelse("roll_klar", "forskningspass:2026-10-03",
-                      {"typ": "forskningspass", "sammanfattning": "Klart."}, NATT,
+        self.handelse("roll_fel", "forskningspass:2026-10-03",
+                      {"typ": "forskningspass", "status": "fel"}, NATT,
                       "roll_slut:forskningspass:2026-10-03")
         self.beslut("b2", NATT, sista=NATT + dt.timedelta(hours=2))
         runner = FejkRunner()

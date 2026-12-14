@@ -210,9 +210,12 @@ export function BeslutView({ focus = null }) {
           <h2>Besvarade</h2>
           <ul className="v3beslut-done">
             {besvarade.slice(0, 30).map((item) => (
-              <li key={item.id}>
+              <li key={item.id} id={`beslut-${item.id}`} className={focus === item.id ? 'focus' : undefined}>
                 <b>{item.rubrik}</b>
                 <span>{itemLabel(item)} · {item.kalla} · {answerText(item)}</span>
+                {focus === item.id && item.varfor && (
+                  <p className="v3beslut-why">{item.varfor}</p>
+                )}
               </li>
             ))}
           </ul>

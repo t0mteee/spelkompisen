@@ -46,7 +46,11 @@ class NotisTests(unittest.TestCase):
         return sorted(k["key"] for k in notis.kandidater(self.conn, now=DAG))
 
     def test_en_samlad_notis_per_spel_och_tidpunkt_utan_rader(self):
-        self._forslag(DAG, DAG + dt.timedelta(minutes=30))
+        # Felfria 30m- och 6h-poolförslag är tysta (Samans order 2026-12-14);
+        # ogiltiga agentförslag aviseras dock samlat per spel utan rader.
+        self._forslag(DAG, DAG + dt.timedelta(minutes=30), draw_number=4972)
+        self._forslag(DAG, DAG + dt.timedelta(minutes=30), draw_number=4973,
+                      statuses=("ogiltigt", "fryst"))
         rep = notis.skicka(self.conn, now=DAG, sender=self.sender, topic_name="t",
                            link="http://x")
         self.assertEqual(1, rep["skickade"])
@@ -55,14 +59,14 @@ class NotisTests(unittest.TestCase):
         self.assertIn("Stryktipset 4973", message)
         self.assertIn("2 nivåer", message)
         self.assertNotIn("1X2", message)
-        self.assertEqual("http://x:5176/", link)     # poolförslag: agentens app
+        self.assertEqual("http://x:5176/#/pool", link)   # direkt till Pool-fliken
         # dedup: samma händelse skickas aldrig igen
         self.assertEqual(0, notis.skicka(self.conn, now=DAG, sender=self.sender,
                                          topic_name="t")["skickade"])
         self.assertEqual(1, len(self.sent))
 
     def test_tysta_timmar_skjuter_upp_men_beslut_med_sista_tid_gar_fram(self):
-        self._forslag(NATT, NATT + dt.timedelta(hours=8))
+        self._forslag(NATT, NATT + dt.timedelta(hours=8), statuses=("missat", "missat"))
         self.conn.execute(
             "INSERT INTO spelai_inbox (external_id, typ, kalla, rubrik, varfor, "
             "alternativ_json, sista_tid, payload_hash, created_at) VALUES "
@@ -82,7 +86,7 @@ class NotisTests(unittest.TestCase):
         self.assertEqual(2, rep["skickade"])
 
     def test_utan_amne_bara_handelse_och_passerat_stopp_skickas_inte(self):
-        self._forslag(DAG, DAG + dt.timedelta(minutes=30))
+        self._forslag(DAG, DAG + dt.timedelta(minutes=30), statuses=("missat", "missat"))
         rep = notis.skicka(self.conn, now=DAG, sender=self.sender, topic_name=None)
         self.assertEqual((0, 1), (rep["skickade"], rep["utan_amne"]))
         self.assertEqual([], self.sent)
@@ -93,7 +97,7 @@ class NotisTests(unittest.TestCase):
         store = ny_store(tmp)
         try:
             self.conn = store.conn
-            self._forslag(DAG, DAG - dt.timedelta(minutes=1))
+            self._forslag(DAG, DAG - dt.timedelta(minutes=1), statuses=("missat", "missat"))
             rep = notis.skicka(store.conn, now=DAG, sender=self.sender, topic_name="t")
             self.assertEqual(0, rep["skickade"])
         finally:
@@ -121,7 +125,7 @@ class NotisTests(unittest.TestCase):
         self.assertIn("ogiltigt på 2 nivåer", self.sent[0][2] + self.sent[1][2])
 
     def test_topptipset_bara_med_spelstopp_12_till_22_svensk_tid(self):
-        # 2026-10-04 är sommartid: svensk tid = UTC+2
+        # Felfria 30m-poolförslag är nu tysta överallt; bara ogiltigt/missat aviseras.
         def stopp(h, m):
             return dt.datetime(2026, 10, 4, h - 2, m, tzinfo=UTC)
         fall = [("topptipset", 1, stopp(11, 59)), ("topptipset", 2, stopp(12, 0)),
@@ -130,25 +134,22 @@ class NotisTests(unittest.TestCase):
                 ("stryktipset", 5, stopp(23, 30)), ("europatipset", 6, stopp(9, 0))]
         for product, nr, close in fall:
             self._forslag(DAG, close, product=product, draw_number=nr, levels=(256,))
-        # ogiltigt och missat aviseras även utanför fönstret
+        # ogiltigt och missat aviseras alltid
         self._forslag(DAG, stopp(23, 0), product="topptipset", draw_number=7,
                       levels=(256,), statuses=("ogiltigt", "fryst"))
         self._forslag(DAG, stopp(8, 0), product="topptipsetextra", draw_number=8,
                       levels=(256,), statuses=("missat", "missat"))
-        self.assertEqual(["missat:topptipsetextra:8:30m", "pool:europatipset:6:30m",
-                          "pool:stryktipset:5:30m", "pool:topptipset:2:30m",
-                          "pool:topptipset:7:30m", "pool:topptipsetextra:3:30m"],
+        self.assertEqual(["missat:topptipsetextra:8:30m", "pool:topptipset:7:30m"],
                          self._nycklar())
 
     def test_aviseras(self):
         kl = dt.datetime(2026, 10, 4, 10, 0, 30, tzinfo=UTC)   # 12:00:30 svensk tid
-        self.assertTrue(notis.aviseras("topptipset", "30m", kl))
-        self.assertTrue(notis.aviseras("topptipset", "30m",
-                                       kl.replace(hour=20, second=59)))  # 22:00:59
-        self.assertFalse(notis.aviseras("topptipset", "30m", kl.replace(hour=20, minute=1)))
+        # Både 6h och 30m är tysta när förslaget är felfritt
+        self.assertFalse(notis.aviseras("topptipset", "30m", kl))
         self.assertFalse(notis.aviseras("topptipset", "30m", None))
         self.assertFalse(notis.aviseras("stryktipset", "6h", kl))
-        self.assertTrue(notis.aviseras("stryktipset", "30m", kl.replace(hour=22)))
+        self.assertFalse(notis.aviseras("stryktipset", "30m", kl))
+        self.assertFalse(notis.aviseras("europatipset", "30m", kl))
 
     def test_lank_for_beslut_oppnar_beslutssidan_ovrigt_agentens_app(self):
         bas = "http://100.106.151.124:5175/"
@@ -158,10 +159,14 @@ class NotisTests(unittest.TestCase):
                          notis.lank_for(bas, {"kind": "genomforande", "inbox_id": 28}))
         self.assertEqual("http://100.106.151.124:5175/#/beslut",
                          notis.lank_for(bas, {"kind": "genomforande", "inbox_id": None}))
-        self.assertEqual("http://100.106.151.124:5176/",
+        self.assertEqual("http://100.106.151.124:5176/#/pool",
                          notis.lank_for(bas, {"kind": "pool"}))
-        self.assertEqual("http://100.106.151.124:5176/",
-                         notis.lank_for(bas, {"kind": "roll_klar"}))
+        self.assertEqual("http://100.106.151.124:5176/#/pool",
+                         notis.lank_for(bas, {"kind": "missat"}))
+        self.assertEqual("http://100.106.151.124:5176/#/agent",
+                         notis.lank_for(bas, {"kind": "roll_fel"}))
+        self.assertEqual("http://100.106.151.124:5176/#/agent",
+                         notis.lank_for(bas, {"kind": "kvot_slut"}))
         # sökväg/hash i basen ignoreras; ogiltig eller saknad bas ger ingen länk
         self.assertEqual("http://h:5175/#/beslut/3",
                          notis.lank_for("http://h:5175/#/idag", {"kind": "beslut",
@@ -246,10 +251,16 @@ class RollNotisTests(unittest.TestCase):
         self.conn.commit()
 
     def test_klar_fel_och_kvot_slut(self):
+        # Rutinmässiga roll_klar ("allt är ok") och genomforande ingen_andring skickas INTE;
+        # endast roll_fel och kvot_slut ger notis.
         self.handelse("roll_klar", "morgonrunda:2026-10-03",
                       {"typ": "morgonrunda", "status": "klar",
-                       "sammanfattning": "Två larm åtgärdade. 1X21X21X21X21 " + "x" * 300},
+                       "sammanfattning": "Allt grönt, inga larm."},
                       DAG, "roll_slut:morgonrunda:2026-10-03")
+        self.handelse("genomforande_klar", "99",
+                      {"status": "ingen_andring", "rubrik": "Inget att ändra",
+                       "sammanfattning": "Redan på plats", "inbox_id": 99},
+                      DAG, "genomforande_klar:99:1")
         self.handelse("roll_fel", "forskningspass:2026-10-03",
                       {"typ": "forskningspass", "status": "timeout"}, DAG,
                       "roll_slut:forskningspass:2026-10-03")
@@ -259,12 +270,10 @@ class RollNotisTests(unittest.TestCase):
         self.handelse("kvot_slut", "2026-10-03", {"tak": 8, "anvanda": 8}, DAG,
                       "kvot_slut:2026-10-03")
         rep = notis.skicka(self.conn, now=DAG, sender=self.sender, topic_name="t")
-        self.assertEqual(4, rep["skickade"])
+        self.assertEqual(3, rep["skickade"])
         by_title = dict(self.sent)
-        klar = by_title["Agenten: morgonrunda klar"]
-        self.assertTrue(klar.startswith("Två larm åtgärdade."))
-        self.assertLessEqual(len(klar), notis.SAMMANFATTNING_MAX)
-        self.assertNotIn("1X21X21X21X21", klar)
+        self.assertNotIn("Agenten: morgonrunda klar", by_title)
+        self.assertNotIn("Beslut: ingen ändring", by_title)
         self.assertIn("nådde tidsgränsen", by_title["Agenten: forskningspass avbröts"])
         self.assertIn("misslyckades", by_title["Agenten: larmkörning misslyckades"])
         self.assertIn("8 av 8", by_title["Agenten: dagens tak nått"])
@@ -273,15 +282,15 @@ class RollNotisTests(unittest.TestCase):
                                          topic_name="t")["skickade"])
 
     def test_tysta_timmar_skjuter_upp_rollnotisen(self):
-        self.handelse("roll_klar", "forskningspass:2026-10-03",
-                      {"typ": "forskningspass", "sammanfattning": "Klart."}, NATT,
+        self.handelse("roll_fel", "forskningspass:2026-10-03",
+                      {"typ": "forskningspass", "status": "fel"}, NATT,
                       "roll_slut:forskningspass:2026-10-03")
         rep = notis.skicka(self.conn, now=NATT, sender=self.sender, topic_name="t")
         self.assertEqual((0, 1), (rep["skickade"], rep["uppskjutna"]))
         morgon = NATT + dt.timedelta(hours=7)                    # 07:30 svensk tid
         self.assertEqual(1, notis.skicka(self.conn, now=morgon, sender=self.sender,
                                          topic_name="t")["skickade"])
-        self.assertEqual("Agenten: forskningspass klar", self.sent[0][0])
+        self.assertEqual("Agenten: forskningspass misslyckades", self.sent[0][0])
 
     def test_driftsattning_vacker_inte_pa_natten_och_rutin_buntas(self):
         import json

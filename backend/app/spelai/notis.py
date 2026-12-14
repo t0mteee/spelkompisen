@@ -4,26 +4,25 @@
 skickas ingenting — händelsen bokförs ändå i `spelai_event`. Detta återaktiverar
 INTE Spelkompisens pausade odds-/signalnotiser (`NTFY_TOPIC`).
 
-* En notis per spel för det officiella förslaget (30 min), samlad för alla
-  nivåer. Färre poolnotiser (beslut koordinatorn-2026-10-16-notiser-pool,
-  val 0, `aviseras`): 6 h-versionen aviseras inte, och Topptipset-familjen
-  bara när spelstoppet ligger 12:00–22:00 svensk tid (inklusive). Missade
-  eller ogiltiga förslag aviseras alltid. Frysning, facit och mätning orörda.
-  Regeln gäller i kandidaterna, alltså både ntfy och chattbudet.
-* En notis per nytt beslut och per missat förslag.
+* Poolförslag: både 6 h- och 30 min-förslag är tysta när allt går bra
+  (Samans order 2026-12-14, ersätter tidigare Topptipset-fönster). Missade
+  eller ogiltiga agentförslag aviseras alltid. Frysning, facit och mätning
+  är orörda. Regeln gäller i kandidaterna, alltså både ntfy och chattbudet.
+* En notis per nytt obesvarat beslut, per genomfört/återställt/misslyckat
+  beslut (`ingen_andring` tystas), samt per missat/ogiltigt förslag.
 * Tysta timmar 23–07 svensk tid — utom beslut med sista tid. En notis som
   hamnar i tysta timmar skjuts upp (kandidaterna härleds ur tabellerna), den
   försvinner inte; ett förslag vars spelstopp passerat skickas aldrig.
-* Rollkörningar (fas F): en notis per avslutad körning — `roll_klar` med
-  agentens SAMMANFATTNING-rad (kapad, radliknande tecken borttagna),
-  `roll_fel` (fel/timeout/avbruten) utan felutskrift — och `kvot_slut` en
-  gång per dygn. Samma tysta timmar och dedup.
-* Aldrig rader, insatser eller loggar — bara vad som hänt och en länk.
-* Länken (beslut koordinatorn-2026-10-16-notislank, val 0): `SPELAI_NOTIS_LANK`
-  är Spelkompisens BASADRESS (byggd frontend 5175, Tailscale-adressen så att
-  den fungerar hemma och borta). `lank_for` bygger direktlänken: beslut och
-  genomförda beslut öppnar beslutssidan på posten (`#/beslut/<id>`), allt
-  annat agentens app på samma värd, port 5176 (som `agentAppUrl` i frontenden).
+* Rollkörningar (fas F): rutinmässiga `roll_klar` ("allt är ok") aviseras
+  inte (Samans order 2026-12-14). Endast `roll_fel` (fel/timeout/avbruten)
+  och `kvot_slut` (en gång per dygn) skickar notis. Samma tysta timmar och
+  dedup.
+* Aldrig rader, insatser eller loggar — bara vad som hänt och en direktlänk.
+* Direktlänken (`lank_for`): `SPELAI_NOTIS_LANK` är Spelkompisens BASADRESS
+  (port 5175). Beslut och genomförda beslut öppnar `#/beslut/<id>` i
+  Spelkompisen; rollfel och kvotslut öppnar `#/agent` i agentens app (5176,
+  där hela journalen ligger); missade/ogiltiga poolförslag öppnar `#/pool`
+  i agentens app (5176).
 * Dedup per händelse-id: `spelai_event.dedup_key = notis:<id>`.
 """
 from __future__ import annotations
@@ -43,16 +42,19 @@ TOPIC_ENV = "SPELAI_NTFY_TOPIC"
 LINK_ENV = "SPELAI_NOTIS_LANK"
 AGENT_APP_PORT = 5176
 BESLUT_KINDS = ("beslut", "genomforande")
+AGENT_KINDS = ("roll_klar", "roll_fel", "kvot_slut")
+POOL_KINDS = ("pool", "missat")
 QUIET_FROM, QUIET_TO = 23, 7
 LOOKBACK_H = 12
 HORISONT_TEXT = {"6h": "förhandsversion 6 h", "30m": "officiellt förslag 30 min"}
 ROLL_TEXT = {"motivering": "motivering", "larm": "larmkörning",
              "morgonrunda": "morgonrunda", "forskningspass": "forskningspass",
-             "veckogenomgang": "veckogenomgång", "granskning": "granskning"}
+             "veckogenomgang": "veckogenomgång", "granskning": "granskning",
+             "efteranalys": "efteranalys"}
 DIGEST_KINDS = ("genomforande", "roll_klar")
 DIGEST_MIN = 3          # ≥3 rutin-/genomförandenotiser i samma tick → 1 samlad notis
-SAMMANFATTNING_MAX = 180
-TYSTA_HORISONTER = ("6h",)          # poolförslag som bara syns i appen
+SAMMANFATTNING_MAX = 360
+TYSTA_HORISONTER = ("6h", "30m")    # felfria poolförslag visas bara i appen, aldrig push
 TOPPTIPS_FONSTER = (dt.time(12, 0), dt.time(22, 0))   # spelstopp, svensk tid, inklusive
 _RAD = re.compile(r"\b[1X2]{8,}\b")
 
@@ -95,11 +97,16 @@ def lank_for(base: Optional[str], item: dict) -> Optional[str]:
         return None
     if parts.scheme not in ("http", "https") or not host:
         return None
-    if item.get("kind") in BESLUT_KINDS:
+    kind = item.get("kind")
+    if kind in BESLUT_KINDS:
         inbox_id = item.get("inbox_id")
         vy = f"#/beslut/{inbox_id}" if inbox_id is not None else "#/beslut"
         return f"{parts.scheme}://{parts.netloc}/{vy}"
-    return f"{parts.scheme}://{host}:{AGENT_APP_PORT}/"
+    if kind in AGENT_KINDS:
+        return f"{parts.scheme}://{host}:{AGENT_APP_PORT}/#/agent"
+    if kind in POOL_KINDS:
+        return f"{parts.scheme}://{host}:{AGENT_APP_PORT}/#/pool"
+    return f"{parts.scheme}://{host}:{AGENT_APP_PORT}/#/agent"
 
 
 def _namn(product: str) -> str:
@@ -162,9 +169,9 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
                                f"{nivaer} nivå{'er' if nivaer != 1 else ''}. "
                                f"Spelstopp {stopp}.{extra}"})
     from . import driftsattning
-    for inbox_id, rubrik, sista, created, alt_json in conn.execute(
-            "SELECT id, rubrik, sista_tid, created_at, alternativ_json FROM spelai_inbox "
-            "WHERE typ='beslut' ORDER BY id DESC LIMIT 200"):
+    for inbox_id, rubrik, varfor, sista, created, alt_json in conn.execute(
+            "SELECT id, rubrik, varfor, sista_tid, created_at, alternativ_json "
+            "FROM spelai_inbox WHERE typ='beslut' ORDER BY id DESC LIMIT 200"):
         created_at = utc(created)
         if created_at is None or created_at < since:
             continue
@@ -178,14 +185,18 @@ def kandidater(conn, *, now: dt.datetime) -> list[dict]:
         except ValueError:
             alt = []
         ar_drift = bool(driftsattning.payload_for(alt))
-        msg = "Ett nytt beslut väntar på ditt svar"
+        msg = "Nytt beslut"
         if sista_at is not None:
-            msg += f" senast {sista_at.astimezone(LOCAL_TZ).strftime('%d/%m %H:%M')}"
+            msg += f" (svar senast {sista_at.astimezone(LOCAL_TZ).strftime('%d/%m %H:%M')})"
+        why = " ".join(_RAD.sub("[rad]", str(varfor or "")).split())
+        if len(why) > 220:
+            why = why[:219].rstrip() + "…"
+        body = f"{msg}: {rubrik[:120]}" + (f"\n{why}" if why else "")
         out.append({"key": f"beslut:{inbox_id}", "kind": "beslut",
                     "inbox_id": inbox_id, "driftsattning": ar_drift,
                     # Driftsättningar väcker aldrig under tysta timmar (23–07).
                     "exempt": (sista_at is not None) and not ar_drift, "close": None,
-                    "title": "Nytt beslut", "message": f"{msg}: {rubrik[:120]}"})
+                    "title": "Nytt beslut", "message": body})
     out.extend(_roll_kandidater(conn, since=since))
     out.extend(_genomforande_kandidater(conn, since=since))
     return out
@@ -215,8 +226,8 @@ def _genomforande_kandidater(conn, *, since: dt.datetime) -> list[dict]:
         except ValueError:
             detail = {}
         status = str(detail.get("status") or "")
-        if detail.get("omforsok"):
-            continue                 # prövas igen; bara slutresultatet rapporteras
+        if detail.get("omforsok") or status == "ingen_andring":
+            continue                 # prövas igen eller ingen ändring → tyst
         titel = GENOMFORANDE_TITEL.get(status, "Beslutet kunde inte genomföras")
         rubrik = str(detail.get("rubrik") or detail.get("id") or "")[:120]
         text = " ".join(str(detail.get("sammanfattning") or detail.get("orsak") or "").split())
@@ -232,11 +243,15 @@ def _genomforande_kandidater(conn, *, since: dt.datetime) -> list[dict]:
 
 
 def _roll_kandidater(conn, *, since: dt.datetime) -> list[dict]:
-    """Rollkörningarnas notiser ur journalen (app/spelai/roller.py)."""
+    """Rollkörningarnas notiser ur journalen (app/spelai/roller.py).
+
+    Rutinmässiga `roll_klar` ("allt är ok") skickar inga notiser — endast
+    faktiska fel (`roll_fel`) och när dagens tak nåtts (`kvot_slut`).
+    """
     out: list[dict] = []
     for at, kind, ref, detail_json, dedup_key in conn.execute(
             "SELECT at, kind, ref, detail_json, dedup_key FROM spelai_event "
-            "WHERE kind IN ('roll_klar', 'roll_fel', 'kvot_slut') "
+            "WHERE kind IN ('roll_fel', 'kvot_slut') "
             "ORDER BY id DESC LIMIT 200"):
         at_t = utc(at)
         if at_t is None or at_t < since:
@@ -258,26 +273,16 @@ def _roll_kandidater(conn, *, since: dt.datetime) -> list[dict]:
         text = ROLL_TEXT.get(typ, typ or "körning")
         vad = ref.split(":", 1)[1] if ":" in ref else ref
         key = "roll:" + (dedup_key.split(":", 1)[1] if dedup_key else ref)
-        if kind == "roll_klar":
-            summary = " ".join(_RAD.sub("[rad]", str(detail.get("sammanfattning") or ""))
-                               .split())
-            if len(summary) > SAMMANFATTNING_MAX:
-                summary = summary[:SAMMANFATTNING_MAX - 1].rstrip() + "…"
-            out.append({"key": key, "kind": "roll_klar", "exempt": False,
-                        "close": None, "title": f"Agenten: {text} klar",
-                        "message": summary or f"{text.capitalize()} {vad} klar "
-                                              "(ingen sammanfattning)."})
+        if detail.get("status") == "timeout":
+            hur, titel = "nådde tidsgränsen", "avbröts"
+        elif detail.get("avbruten"):
+            hur, titel = "avbröts innan den var klar", "avbröts"
         else:
-            if detail.get("status") == "timeout":
-                hur, titel = "nådde tidsgränsen", "avbröts"
-            elif detail.get("avbruten"):
-                hur, titel = "avbröts innan den var klar", "avbröts"
-            else:
-                hur, titel = "misslyckades", "misslyckades"
-            out.append({"key": key, "kind": "roll_fel", "exempt": False,
-                        "close": None, "title": f"Agenten: {text} {titel}",
-                        "message": f"{text.capitalize()} {vad} {hur}. "
-                                   "Se Agent-fliken."})
+            hur, titel = "misslyckades", "misslyckades"
+        out.append({"key": key, "kind": "roll_fel", "exempt": False,
+                    "close": None, "title": f"Agenten: {text} {titel}",
+                    "message": f"{text.capitalize()} {vad} {hur}. "
+                               "Öppnar Agent-fliken (Journal)."})
     return out
 
 
