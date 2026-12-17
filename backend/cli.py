@@ -435,10 +435,72 @@ def _any_horizon_window_open(now=None, store=None) -> bool:
     return any(pool_dataset.horizon_window_open(row[0], now) for row in rows)
 
 
+def _spelai_pending(now: dt.datetime, store: Storage | None = None,
+                    product: str | None = None) -> list[dict]:
+    """Facitsidans öppna fönster utan indatapaket (`indata.pending_windows`).
+    Får aldrig fälla poolvarvet: ett fel ger en tom lista."""
+    owned = store is None
+    try:
+        from app.spelai import indata as spelai_indata
+        store = store if store is not None else Storage()
+        try:
+            return spelai_indata.pending_windows(store, now, product)
+        finally:
+            if owned:
+                store.close()
+    except Exception as exc:  # noqa: BLE001
+        print(f"spelai-fönster: kontrollen misslyckades ({type(exc).__name__}: {exc})")
+        return []
+
+
+# OMFÖRSÖK FÖR FACITFÖNSTER (beslut driften-2026-12-17-missat-topptipset).
+# 30m-fönstret [T−35, T−30] rymmer EN femminuterstick, och ett missat paket
+# bakfylls aldrig. Topptipset-familjen saknar listnings-API och scannar ~12
+# omgångsnummer per varv (Stryk/Europa: ett anrop), så ett kort nätavbrott
+# fäller den oftare — Extra 1893 missades 2026-12-16 när ticken 18:57Z fick
+# DNS-fel. En produkt som föll görs därför om inom samma tick, bara medan ett
+# av dess facitfönster är öppet och saknar paket. Fönster- och frysregeln är
+# oförändrade (capture_due prövar observationstiden). Budgeten är kort: radarn
+# efter pool-ticken är räknad mot ungefär en minut, och omförsöket kostar
+# bara när en produkt redan fallit inne i ett fönster.
+FACIT_RETRY_PAUSE_S = 15
+FACIT_RETRY_BUDGET_S = 60
+
+
+def _retry_for_facit(failed: list[str], varv, *, clock=None,
+                     sleep=None) -> dict[str, float | None]:
+    """Gör om fallna produkter med öppet facitfönster; {produkt: timmar}."""
+    clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
+    sleep = sleep or time.sleep
+    started = clock()
+    remaining = list(failed)
+    done: dict[str, float | None] = {}
+    while remaining:
+        windows = [w for w in _spelai_pending(clock())
+                   if w["product"] in remaining]
+        if not windows:
+            break
+        deadline = min(started + dt.timedelta(seconds=FACIT_RETRY_BUDGET_S),
+                       max(w["end"] for w in windows))
+        if clock() + dt.timedelta(seconds=FACIT_RETRY_PAUSE_S) > deadline:
+            break
+        sleep(FACIT_RETRY_PAUSE_S)
+        for product in sorted({w["product"] for w in windows},
+                              key=remaining.index):
+            try:
+                done[product] = cmd_snapshot(product, varv=varv)
+                remaining.remove(product)
+                print(f"{product}: omförsök för facitfönster lyckades.")
+            except Exception as exc:  # noqa: BLE001
+                print(f"{product}: omförsök för facitfönster FEL {exc}")
+    return done
+
+
 def _snapshot_all_pools() -> tuple[float | None, int]:
     """Ett komplett poolvarv; returnera närmaste stopp och antal lyckade spel."""
     min_hrs: float | None = None
     succeeded = 0
+    failed: list[str] = []
     varv = sharp_service.VarvIndex(force=_any_horizon_window_open())
     for product in PRODUCTS:
         try:
@@ -446,9 +508,15 @@ def _snapshot_all_pools() -> tuple[float | None, int]:
             succeeded += 1
         except Exception as exc:  # noqa: BLE001
             print(f"{product}: FEL {exc}")
+            failed.append(product)
             hrs = None
         if hrs is not None:
             min_hrs = hrs if min_hrs is None else min(min_hrs, hrs)
+    if failed:
+        for hrs in _retry_for_facit(failed, varv).values():
+            succeeded += 1
+            if hrs is not None:
+                min_hrs = hrs if min_hrs is None else min(min_hrs, hrs)
     _run_reserve_queue(varv)
     return min_hrs, succeeded
 
@@ -490,10 +558,16 @@ def _settle_pass() -> None:
 
 def pool_tick_due(last_run: Optional[dt.datetime],
                   next_close_h: Optional[float], *,
-                  now: Optional[dt.datetime] = None, horizon_open: bool = False) -> bool:
-    """Basvarv var 30:e minut, men varje 5-min tick inom två timmar."""
+                  now: Optional[dt.datetime] = None, horizon_open: bool = False,
+                  facit_pending: bool = False) -> bool:
+    """Basvarv var 30:e minut, men varje 5-min tick inom två timmar.
+
+    `facit_pending`: ett facitfönster (spelai 6h/30m) är öppet och saknar
+    paket. 6h-fönstret är 30 min brett och rymde bara ETT basvarv; föll
+    produkten i det varvet medan de andra lyckades flyttades basintervallet
+    ändå fram och fönstret gick förlorat."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    if horizon_open:
+    if horizon_open or facit_pending:
         return True
     if next_close_h is not None and 0 <= next_close_h <= DENSE_WITHIN_H:
         return True
@@ -571,7 +645,8 @@ def cmd_pool_tick() -> None:
         except (AttributeError, ValueError):
             last_run = None
         due = pool_tick_due(last_run, next_close_h, now=now,
-                            horizon_open=_any_horizon_window_open(now, store))
+                            horizon_open=_any_horizon_window_open(now, store),
+                            facit_pending=bool(_spelai_pending(now, store)))
     finally:
         store.close()
     if not due:

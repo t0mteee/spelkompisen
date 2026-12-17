@@ -606,6 +606,11 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   befintligt femminuterstick även utanför sista två timmarna. M20-reserven
   får fråga enskilda match-id:n inom sin budget när giltig bulk saknas.
   Ingen ny timer eller tät bulkloop. Se `docs/overlamningar/overlamning-2026-09-15-poolkadens.md`.
+  **Samma slags undantag 2026-12-17 (beslut driften-2026-12-17-missat-topptipset):**
+  ett öppet facitfönster (spelai 6h/30m) utan indatapaket ger basvarv på
+  femminuterstick, och en produkt som fallit på ett nätfel görs om i SAMMA tick
+  (15 s paus, ≤ 60 s, aldrig efter fönstrets slut). Pinnacles `force` styrs bara av
+  PIT-horisonterna. 30m-fönstret rymmer EN tick — fönster och frister är oförändrade.
 - Varje liveprovider har egen presence och source-health. Ett **lyckat** tomt roster
   avslutar tidigare kort; nät-/parsefel får aldrig göra det. `last_run` är den äldsta av
   `LIVE_SOURCES`-kontrollerna och tom tills alla kontrollerats.

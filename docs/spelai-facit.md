@@ -71,8 +71,31 @@ T = `reg_close_time` tolkad som tid. Observationstiden är `draw.fetched_at`
 **Känd marginal (6h):** basvarven ligger på väggklockans 30-minutersslottar,
 så exakt ett basvarv observerar normalt draw inne i det 30 minuter breda
 6h-fönstret. Hamnar hämtningen några sekunder fel sida om fönstrets kant blir
-6h-förslaget `missat`. 30m-fönstret har sex poolvarv på sig och är inte utsatt.
-Bredda 6h-toleransen (t.ex. till 35 min) om missarna syns i facit.
+6h-förslaget `missat`. Bredda 6h-toleransen (t.ex. till 35 min) om missarna
+syns i facit.
+
+**Ett försök per fönster, och omförsöket (beslut
+driften-2026-12-17-missat-topptipset):** 30m-fönstret är fem minuter brett och
+rymmer EN femminuterstick (en tidigare version av den här texten sade "sex
+poolvarv", vilket var fel). Föll produkten i den ticken på ett nätfel blev
+fönstret `missat`. Topptipset-familjen saknar listnings-API och scannar ~12
+omgångsnummer per varv (Stryk/Europa gör ett anrop), så den fälls oftare av ett
+kort avbrott: Topptipset Extra 1893 missades 2026-12-16 när ticken 18:57Z fick
+timeout/DNS-fel för Stryk och Extra medan Europa 2634 hann frysas. Sedan dess:
+
+* en produkt som föll i poolvarvet görs om i samma tick (paus
+  `FACIT_RETRY_PAUSE_S` = 15 s, högst `FACIT_RETRY_BUDGET_S` = 60 s) när ett
+  av dess fönster är öppet och saknar paket (`indata.pending_windows`, läser
+  `draws`). Inget försök startas efter fönstrets slut;
+* ett öppet fönster utan paket ger basvarv på varje femminuterstick
+  (`pool_tick_due(facit_pending=)`), så 6h-fönstret får fler försök om dess
+  enda basvarv föll för just den produkten.
+
+Fönstren, fristerna och regeln att observationen ska ligga i fönstret är
+oförändrade, och missat bakfylls fortfarande aldrig. Ett nätavbrott som täcker
+hela fönstret (Topptipset 4400 6h, 2026-10-22: DNS-fel i över 45 min) blir
+fortfarande `missat`. Topptipset 4410 (2026-10-26) var en inställd omgång,
+inget insamlingsfel.
 
 Paketets JSON (`schema: "spelai-indata-v1"`), som agenten får som fil:
 

@@ -13,8 +13,10 @@ Fönster (observationstiden = när draw hämtades, observationstidsregeln):
 * `6h`  — [T−6h, T−5h30]: första tick där draw observerats inom fönstret.
           Basvarvet går var 30:e minut, därav 30 minuters tolerans.
 * `30m` — [T−35m, T−30m]: inom 2 h före stopp tickar poolvarvet var 5:e
-          minut, så fönstret träffas.
+          minut, så fönstret träffas — av EN tick.
 Utan paket i fönstret ⇒ `missat` (frysning.mark_missed). Missat bakfylls aldrig.
+`pending_windows` låter poolvarvet göra om en produkt som fallit på ett nätfel
+medan fönstret är öppet (cli `_retry_for_facit`, driften-2026-12-17).
 """
 from __future__ import annotations
 
@@ -135,6 +137,41 @@ def build_payload(store, product: str, draw: Draw, horizon: str,
             "sharp": _latest_sharp_observation(store, product, draw.draw_number, now),
         },
     }
+
+
+def pending_windows(store, now: dt.datetime,
+                    product: Optional[str] = None) -> list[dict]:
+    """Öppna fönster (fönstret innehåller `now`) utan paket, ur `draws`.
+
+    Varje fönster har bara ett eller några få poolvarv, och ett missat fönster
+    bakfylls aldrig. Poolvarvet läser listan för att köra basvarv och göra om
+    en produkt som fallit på ett nätfel medan fönstret är öppet (beslut
+    driften-2026-12-17-missat-topptipset). Fönsterregeln är oförändrad:
+    `capture_due` prövar fortfarande observationstiden. Ingen skrivning."""
+    if not schema.tables_exist(store.conn, ("spelai_input",)):
+        return []
+    sql = ("SELECT product, draw_number, reg_close_time FROM draws "
+           "WHERE state='Open' AND reg_close_time IS NOT NULL")
+    args: tuple = ()
+    if product is not None:
+        sql += " AND product=?"
+        args = (product,)
+    out = []
+    for prod, number, raw_close in store.conn.execute(sql, args).fetchall():
+        close = utc(raw_close)
+        if close is None or not nivaer.nivaer_for(prod):
+            continue
+        for horizon in HORIZONS:
+            start, end = window(close, horizon)
+            if not (start <= now <= end):
+                continue
+            if store.conn.execute(
+                    "SELECT 1 FROM spelai_input WHERE product=? AND draw_number=? "
+                    "AND horizon=?", (prod, number, horizon)).fetchone():
+                continue
+            out.append({"product": prod, "draw_number": int(number),
+                        "horizon": horizon, "end": end})
+    return out
 
 
 def capture_pending(store, product: str, draw: Draw) -> bool:

@@ -87,6 +87,27 @@ class CaptureTests(_Base):
         self.assertEqual(1, self.store.conn.execute(
             "SELECT COUNT(*) FROM spelai_input").fetchone()[0])
 
+    def test_oppna_fonster_utan_paket(self):
+        # driften-2026-12-17-missat-topptipset: poolvarvet gör om en fallen
+        # produkt bara medan ett fönster är öppet och saknar paket.
+        lagg_till_omgang(self.store, "topptipsetextra", 1893, CLOSE)
+        lagg_till_omgang(self.store, "topptipset", 4401, CLOSE, state="Cancelled")
+        inne = CLOSE - dt.timedelta(minutes=32)
+        self.assertEqual(
+            [{"product": "topptipsetextra", "draw_number": 1893,
+              "horizon": "30m", "end": CLOSE - dt.timedelta(minutes=30)}],
+            indata.pending_windows(self.store, inne))
+        self.assertEqual([], indata.pending_windows(self.store, inne,
+                                                    product="europatipset"))
+        for utanfor in (36, 29):
+            self.assertEqual([], indata.pending_windows(
+                self.store, CLOSE - dt.timedelta(minutes=utanfor)))
+        self.assertEqual("6h", indata.pending_windows(
+            self.store, CLOSE - dt.timedelta(hours=5, minutes=45))[0]["horizon"])
+        # paketet finns ⇒ inget öppet fönster kvar
+        self.capture(product="topptipsetextra", number=1893)
+        self.assertEqual([], indata.pending_windows(self.store, inne))
+
     def test_utan_tabeller_hander_ingenting(self):
         tmp = tempfile.TemporaryDirectory()
         store = ny_store(tmp, med_tabeller=False)
@@ -95,6 +116,7 @@ class CaptureTests(_Base):
                                 product="topptipset", n_events=8)
             rep = indata.capture_due(store, "topptipset", draw, now=CLOSE)
             self.assertEqual("spelai-tabellerna saknas", rep["skipped"])
+            self.assertEqual([], indata.pending_windows(store, CLOSE))
             self.assertEqual({"fel": "spelai-tabellerna saknas — kör "
                                      "scripts/migrera_spelai.py"},
                              schemalaggare.tick(store, runner=None,
