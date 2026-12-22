@@ -28,6 +28,13 @@ fortfarande gäller om inget annat står här).
 - **Oddset** visar och larmar bara på värde upp till odds 4,00; allt loggas som förut.
   **Live:** ingen livespelsrekommendation, radarn är bara för att följa matcher.
 
+- **Smarkets nekade 28 % av hämtningarna** (429) minst sedan 2026-11-22: gränsen är 20
+  orderboksanrop per minut och varvet gjorde omkring 40, så ligorna sist i varvet (Ligue 1,
+  Nations League, Belgien, Portugal, Bundesliga) saknade ofta färskt ankare. Rättat samma dag:
+  större satser och väntan på nästa minut (`app/smarkets.py`). Vakten larmar nu per liga
+  (`oddskalla_nekar`). Värdeflaggor för de ligorna i perioden bygger på färre ankarpriser;
+  inget är bakfyllt.
+
 **Mäts nu:** x5 löfte mot utfall (bedöms från 30 omgångar), kryssen (från 100 matcher),
 slutstrecksprognosen, jackpotregeln och spelrådens nivåer. Allt läses i måndagsrundan.
 

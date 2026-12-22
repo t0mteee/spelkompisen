@@ -14,6 +14,14 @@ Verifierat 2026-07-24. Fyra anrop räcker för en hel liga (allt batchbart):
   GET /v3/markets/{m1,m2,...}/contracts/    -> kontrakt, slug home/draw/away
   GET /v3/markets/{m1,m2,...}/quotes/       -> orderboken per kontrakt
 
+ANROPSGRÄNSER (uppmätta 2026-12-22 ur svarshuvudet `x-ratelimit-*`): 60 per
+minut för /events/ och bara 20 per minut för /quotes/; marknader och kontrakt
+visar ingen gräns. Sedan Ö/U kom till (2026-11-06) gjorde ett helt varv omkring
+40 quotes-anrop, så de sista ligorna fick 429: 28 % av kontrollerna minst sedan
+2026-11-22, Ligue 1 och Nations League i varje varv 19–22/12. Därför läses 1X2 och Ö/U i
+gemensamma quotes-satser (omkring 14 per varv) och klienten väntar in nästa
+minut när kvoten är slut (`_get`, `_reservera`).
+
 PRISFORMAT: `price` är sannolikhet × 100 (2041 = 20,41 %), alltså
 decimalodds = 10000 / price. `bids` är order att köpa kontraktet, `offers`
 order att sälja det. Den som vill BACKA ett utfall köper till bästa (lägsta)
@@ -32,6 +40,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import time
 import urllib.parse
 from typing import Optional
 
@@ -52,7 +61,15 @@ OU_SIGN_BY_SLUG = {"over": "O", "under": "U"}
 OU_MAX_SPREAD_BP = 400
 EVENT_LIMIT = 1000  # begärd sidstorlek; Smarkets ger högst 50 sedan 2026-09-19
 MAX_PAGES = 60      # tak för bläddringen; 2026-10-03 räckte 19 sidor (916 event)
-BATCH = 40          # max id:n per batchat anrop — håll URL:en rimlig
+BATCH = 40          # max event-id:n per marknadsanrop — håll URL:en rimlig
+# Uppmätt 2026-12-22: kontrakt svarar på 100 marknader men ger 404 på 120;
+# quotes svarar på 200 men ger 404 på 300.
+CONTRACT_BATCH = 100
+QUOTE_BATCH = 150
+# Kvoten nollställs varje minut. Taket gäller hela klientens livstid (ett varv):
+# därefter blir ett nekat anrop ett fel som förut, så att varvet aldrig fastnar.
+MAX_WAIT_S = 180.0
+WINDOW_S = 60.0     # väntan när svaret saknar x-ratelimit-reset
 
 # Våra ligor → Smarkets ligasegment i full_slug (verifierat 2026-07-24;
 # alla tio hade kommande event, club-friendlies hela 102).
@@ -133,9 +150,25 @@ def _split_name(name: str) -> tuple[str, str]:
     return name.strip(), ""
 
 
+def _kvotgrupp(path: str) -> str:
+    """Smarkets räknar kvoten per anropstyp: events, markets, contracts, quotes."""
+    return path.rstrip("/").rsplit("/", 1)[-1]
+
+
+def _tal(value: Optional[str]) -> Optional[float]:
+    try:
+        return max(0.0, float(value))
+    except (TypeError, ValueError):
+        return None
+
+
 class Smarkets:
-    def __init__(self, timeout: float = 25.0):
+    def __init__(self, timeout: float = 25.0, *, sleep=time.sleep,
+                 clock=time.monotonic):
         self._client = httpx.Client(timeout=timeout, headers=HEADERS)
+        self._sleep, self._clock = sleep, clock
+        self._kvot: dict[str, tuple[float, float]] = {}  # grupp -> (kvar, nollställs)
+        self.waited_s = 0.0
 
     def close(self) -> None:
         self._client.close()
@@ -146,43 +179,103 @@ class Smarkets:
     def __exit__(self, *exc) -> None:
         self.close()
 
+    def _vanta(self, seconds: float) -> bool:
+        """Vänta in nästa kvotfönster. False = varvets väntetid är slut."""
+        if seconds <= 0:
+            return True
+        if self.waited_s + seconds > MAX_WAIT_S:
+            return False
+        self.waited_s += seconds
+        self._sleep(seconds)
+        return True
+
+    def _reservera(self, grupp: str, antal: int) -> None:
+        """Vänta FÖRE en följd av anrop som måste rymmas i samma kvotfönster."""
+        kvar, nollstalls = self._kvot.get(grupp, (float("inf"), 0.0))
+        rest = nollstalls - self._clock()
+        if kvar < antal and rest > 0:
+            self._vanta(rest)
+
+    def _las_kvot(self, grupp: str, headers) -> float:
+        """Spara svarets kvot. Returnerar sekunder tills den nollställs."""
+        reset = _tal(headers.get("retry-after"))
+        if reset is None:
+            reset = _tal(headers.get("x-ratelimit-reset"))
+        rest = (WINDOW_S if reset is None else reset) + 1.0
+        kvar = _tal(headers.get("x-ratelimit-remaining"))
+        if kvar is not None:
+            self._kvot[grupp] = (kvar, self._clock() + rest)
+        return rest
+
     def _get(self, path: str,
-             params: Optional[dict | list[tuple[str, str]]] = None) -> dict:
+             params: Optional[dict | list[tuple[str, str]]] = None,
+             vanta: bool = True) -> dict:
+        """`vanta=False`: ett nekat anrop (429) blir ett fel direkt i stället
+        för att väntas ut."""
+        grupp = _kvotgrupp(path)
+        if vanta:
+            self._reservera(grupp, 1)
         r = self._client.get(f"{BASE}{path}", params=params)
+        rest = self._las_kvot(grupp, r.headers)
+        if r.status_code == 429 and vanta and self._vanta(rest):
+            r = self._client.get(f"{BASE}{path}", params=params)
+            self._las_kvot(grupp, r.headers)
         r.raise_for_status()
         return r.json()
 
-    def _batched(self, path_fmt: str, ids: list[str], key: str) -> list[dict]:
+    def _batched(self, path_fmt: str, ids: list[str], key: str,
+                 size: int = BATCH) -> list[dict]:
         out: list[dict] = []
-        for i in range(0, len(ids), BATCH):
-            chunk = ",".join(ids[i:i + BATCH])
+        for i in range(0, len(ids), size):
+            chunk = ",".join(ids[i:i + size])
             out.extend(self._get(path_fmt.format(ids=chunk)).get(key) or [])
         return out
 
-    def _quotes(self, market_ids: list[str]) -> dict:
+    def _quotes(self, market_ids: list[str], ou_ids: list[str]) -> tuple[dict, bool]:
+        """Orderböckerna för 1X2 och Ö/U i gemensamma satser, 1X2 först.
+
+        Returnerar (böcker, om alla Ö/U-böcker lästes). En sats som bär 1X2
+        låter felet bubbla upp; en senare sats med bara Ö/U fäller aldrig 1X2.
+        Väntan på kvoten sker FÖRE första satsen: raderna stämplas med tiden
+        efter sista svaret (observationstidsregeln 3), så en minuts väntan
+        mellan satserna hade gjort 1X2-priset äldre än sin stämpel."""
+        ids = market_ids + ou_ids
+        starter = range(0, len(ids), QUOTE_BATCH)
+        self._reservera("quotes", len(starter))
         out: dict = {}
-        for i in range(0, len(market_ids), BATCH):
-            chunk = ",".join(market_ids[i:i + BATCH])
-            out.update(self._get(f"/markets/{chunk}/quotes/") or {})
-        return out
+        for i in starter:
+            path = f"/markets/{','.join(ids[i:i + QUOTE_BATCH])}/quotes/"
+            try:
+                out.update((self._get(path) if i == 0
+                            else self._get(path, vanta=False)) or {})
+            except Exception:  # noqa: BLE001 — Ö/U får aldrig fälla 1X2
+                if i < len(market_ids):
+                    raise
+                return out, False
+        return out, True
 
-    def _ou_main_lines(self, markets: list[dict]):
-        """Huvudlinan per event för fulltidens Ö/U: {event_id: {line, O, U}}.
-
-        Huvudlina = den mest balanserade (Överns mittsannolikhet närmast 50 %)
-        bland linorna med smal tvåsidig bok på båda kontrakten. Ett fel här
-        returnerar None i stället för att fälla 1X2 (som har egen hälsa)."""
+    def _ou_contracts(self, markets: list[dict]) -> Optional[tuple[dict, list[dict]]]:
+        """Fulltidens öppna Ö/U-linor {market_id: (event_id, lina)} och deras
+        kontrakt. None = anropet föll (Ö/U får aldrig fälla 1X2)."""
         try:
             ou = {}
             for m in markets:
                 hit = OU_NAME_RE.match(m.get("name") or "")
                 if hit and m.get("state") == "open":
                     ou[m["id"]] = (m.get("event_id"), float(hit.group(1)))
-            if not ou:
-                return {}
-            ids = list(ou)
-            contracts = self._batched("/markets/{ids}/contracts/", ids, "contracts")
-            quotes = self._quotes(ids)
+            return ou, self._batched("/markets/{ids}/contracts/", list(ou),
+                                     "contracts", CONTRACT_BATCH)
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _ou_main_lines(ou: dict, contracts: list[dict], quotes: dict) -> Optional[dict]:
+        """Huvudlinan per event för fulltidens Ö/U: {event_id: {line, O, U}}.
+
+        Huvudlina = den mest balanserade (Överns mittsannolikhet närmast 50 %)
+        bland linorna med smal tvåsidig bok på båda kontrakten. Ett fel här
+        returnerar None i stället för att fälla 1X2 (som har egen hälsa)."""
+        try:
             by_market: dict[str, dict] = {}
             for contract in contracts:
                 sign = OU_SIGN_BY_SLUG.get(contract.get("slug"))
@@ -265,11 +358,13 @@ class Smarkets:
                    if m.get("name") == MARKET_1X2 and m.get("state") == "open"]
             if not ftr:
                 return []
-            ou_by_event = self._ou_main_lines(markets)
+            ou = self._ou_contracts(markets)
             market_ids = [m["id"] for m in ftr]
             contracts = self._batched("/markets/{ids}/contracts/",
-                                      market_ids, "contracts")
-            quotes = self._quotes(market_ids)
+                                      market_ids, "contracts", CONTRACT_BATCH)
+            quotes, ou_ok = self._quotes(market_ids, list(ou[0]) if ou else [])
+            ou_by_event = (self._ou_main_lines(*ou, quotes)
+                           if ou and ou_ok else None)
 
             by_market: dict[str, dict] = {}
             for contract in contracts:

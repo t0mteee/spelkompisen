@@ -90,7 +90,8 @@ def _orderbok_for_alla(path, params=None):
 
 class SmarketsTests(unittest.TestCase):
     def setUp(self):
-        self.client = smarkets.Smarkets.__new__(smarkets.Smarkets)
+        self.client = smarkets.Smarkets()
+        self.addCleanup(self.client.close)
         self.client._get = _fake_get   # noqa: SLF001
 
     def test_pris_till_decimalodds(self):
@@ -219,8 +220,7 @@ def _fake_ou(path, params=None):
                               for m in ids for s in ("over", "under")]}
     if path.endswith("/quotes/"):
         ids = path.split("/")[2].split(",")
-        if "m1" in ids:
-            return _fake_get(path)
+        ettx2 = _fake_get(path) if "m1" in ids else {}
         book = {  # (bid, offer) i baspunkter sannolikhet
             "o15-over": (7400, 7600), "o15-under": (2400, 2600),
             "o25-over": (5000, 5200), "o25-under": (4800, 5000),   # balanserad
@@ -228,14 +228,16 @@ def _fake_ou(path, params=None):
             "k85-over": (5000, 5100), "k85-under": (4900, 5000),
             "h15-over": (5000, 5100), "h15-under": (4900, 5000),
         }
-        return {c: {"bids": [{"price": b}], "offers": [{"price": o}]}
-                for c, (b, o) in book.items() if c.split("-")[0] in ids}
+        return {**ettx2,
+                **{c: {"bids": [{"price": b}], "offers": [{"price": o}]}
+                   for c, (b, o) in book.items() if c.split("-")[0] in ids}}
     return _fake_get(path, params)
 
 
 class SmarketsOuTests(unittest.TestCase):
     def setUp(self):
-        self.client = smarkets.Smarkets.__new__(smarkets.Smarkets)
+        self.client = smarkets.Smarkets()
+        self.addCleanup(self.client.close)
         self.client._get = _fake_ou   # noqa: SLF001
 
     def test_mest_balanserade_fulltidslinan_med_smal_bok(self):
@@ -261,6 +263,126 @@ class SmarketsOuTests(unittest.TestCase):
         self.assertEqual({"1", "X", "2"}, set(row["odds"]))
         self.assertIsNone(row["ou"])
         self.assertTrue(row["ou_error"])
+
+
+class _Svar:
+    def __init__(self, status, headers=None, data=None):
+        self.status_code, self.headers, self._data = status, headers or {}, data or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._data
+
+
+class _Kvotserver:
+    """Smarkets kvot som den mättes 2026-12-22: `limit` anrop per minut."""
+
+    def __init__(self, limit=20):
+        self.limit, self.nu, self.start, self.antal = limit, 0.0, 0.0, 0
+        self.sov, self.vagar = [], []
+
+    def clock(self):
+        return self.nu
+
+    def sleep(self, seconds):
+        self.sov.append(seconds)
+        self.nu += seconds
+
+    def get(self, url, params=None):
+        path = url.removeprefix(smarkets.BASE)
+        self.vagar.append(path)
+        if self.nu - self.start >= 60:
+            self.start, self.antal = self.nu, 0
+        self.antal += 1
+        kvot = {"x-ratelimit-limit": str(self.limit),
+                "x-ratelimit-remaining": str(max(0, self.limit - self.antal)),
+                "x-ratelimit-reset": str(int(60 - (self.nu - self.start)))}
+        if self.antal > self.limit:
+            return _Svar(429, kvot)
+        return _Svar(200, kvot, {i: {} for i in path.split("/")[2].split(",")})
+
+    def close(self):
+        pass
+
+
+class SmarketsKvotTests(unittest.TestCase):
+    """429-felet 2026-12-22: sista ligorna i varvet nekades i varje varv."""
+
+    def _klient(self, server):
+        klient = smarkets.Smarkets(sleep=server.sleep, clock=server.clock)
+        klient._client.close()   # noqa: SLF001
+        klient._client = server   # noqa: SLF001
+        return klient
+
+    def test_slut_kvot_vantas_in_i_stallet_for_att_nekas(self):
+        server = _Kvotserver(limit=3)
+        klient = self._klient(server)
+        for i in range(7):
+            self.assertEqual({f"m{i}": {}}, klient._get(f"/markets/m{i}/quotes/"))   # noqa: SLF001
+        self.assertEqual(7, len(server.vagar))   # inget anrop nekades eller upprepades
+        self.assertEqual(2, len(server.sov))
+
+    def test_nekat_anrop_forsoks_igen_en_gang(self):
+        # En annan process kan ha tömt kvoten: då vet vi det först av 429-svaret.
+        server = _Kvotserver(limit=2)
+        server.antal = 2
+        klient = self._klient(server)
+        self.assertEqual({"m1": {}}, klient._get("/markets/m1/quotes/"))   # noqa: SLF001
+        self.assertEqual([61.0], server.sov)
+
+    def test_vantan_har_ett_tak_per_varv(self):
+        server = _Kvotserver(limit=0)
+        klient = self._klient(server)
+        for _ in range(6):
+            with self.assertRaises(RuntimeError):
+                klient._get("/markets/m1/quotes/")   # noqa: SLF001
+        self.assertLessEqual(sum(server.sov), smarkets.MAX_WAIT_S)
+        self.assertEqual(klient.waited_s, sum(server.sov))
+
+    def test_kvoten_raknas_per_anropstyp(self):
+        server = _Kvotserver(limit=1)
+        klient = self._klient(server)
+        klient._get("/markets/m1/quotes/")   # noqa: SLF001
+        self.assertEqual(0, klient._kvot["quotes"][0])   # noqa: SLF001
+        klient._reservera("contracts", 1)   # noqa: SLF001
+        self.assertEqual([], server.sov)
+
+    def test_1x2_och_ou_delar_satser_och_vantar_bara_fore_den_forsta(self):
+        server = _Kvotserver(limit=4)
+        klient = self._klient(server)
+        for i in range(3):
+            klient._get(f"/markets/x{i}/quotes/")   # noqa: SLF001
+        ettx2 = [f"m{i}" for i in range(20)]
+        ou = [f"o{i}" for i in range(180)]
+        bocker, ou_ok = klient._quotes(ettx2, ou)   # noqa: SLF001
+        self.assertTrue(ou_ok)
+        self.assertEqual(200, len(bocker))
+        self.assertEqual(5, len(server.vagar))   # två satser à högst 150
+        self.assertEqual(1, len(server.sov))
+        self.assertTrue(server.vagar[3].startswith("/markets/m0,m1,"))
+
+    def test_nekad_ou_sats_faller_inte_1x2(self):
+        server = _Kvotserver()
+        klient = self._klient(server)
+        riktig = server.get
+
+        def neka_andra(url, params=None):
+            return riktig(url) if "/m0," in url else _Svar(429)
+        server.get = neka_andra
+        bocker, ou_ok = klient._quotes(   # noqa: SLF001
+            [f"m{i}" for i in range(20)], [f"o{i}" for i in range(180)])
+        self.assertFalse(ou_ok)
+        self.assertIn("m0", bocker)
+        self.assertEqual([], server.sov)   # väntar aldrig med ett läst 1X2-pris i handen
+
+    def test_nekad_1x2_sats_ar_ett_fel(self):
+        server = _Kvotserver()
+        server.get = lambda url, params=None: _Svar(500)
+        with self.assertRaises(RuntimeError):
+            self._klient(server)._quotes(["m1"], ["o1"])   # noqa: SLF001
 
 
 if __name__ == "__main__":
