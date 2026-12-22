@@ -1478,6 +1478,17 @@ def pool_rad(product: str = "topptipset", draw: int | None = None):
     return out
 
 
+@app.get("/api/pool/mandag")
+def pool_mandag_senaste():
+    """Senaste måndagsrundan: rapporten och analysen (app/pool_mandag.py)."""
+    from . import pool_mandag
+    store = _read_store()
+    try:
+        return pool_mandag.latest(store)
+    finally:
+        store.close()
+
+
 def _valuation_turnover(product: str, a) -> float:
     """Väntad SLUTomsättning, aldrig under den aktuella."""
     current = a.turnover or 0.0

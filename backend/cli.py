@@ -17,6 +17,8 @@ Användning (från backend/ med aktiverat venv):
     python cli.py v22audit          # ny Allsv-shadow; identitetskontroll/gate
     python cli.py betexplorer-matning [--sedan ISO]  # Betfair Ex/BetInAsia mot Smarkets/SBOBET
     python cli.py vakt [--tester-nu] # driftvakten (docs/vakt.md), launchd var 30:e min
+    python cli.py mandag            # måndagsrundan: testsystemen mot facit + analys
+    python cli.py mandag-omspel --spel 8 --k 0.5,0.75  # gamla omgångar, andra reglage
     python cli.py spelai-tick       # facitsidan för spel-ai-kompisen (docs/spelai-facit.md)
     python cli.py spelai-roller     # agentens rollkörningar, spegel, skärmbilder (fas F)
     python cli.py spelai-genomfor   # genomför besvarade beslut automatiskt (2026-10-15)
@@ -1593,6 +1595,85 @@ def cmd_spelai_genomfor() -> int:
     return 0
 
 
+def cmd_mandag(rest: list[str]) -> int:
+    """Måndagsrundan (docs/poolmodell-x5.md): rapport ur databasen och därefter en
+    Claude-session som bara får läsa. launchd: måndagar 08:00."""
+    import argparse
+    import fcntl
+    from app import mandag_analys, pool_mandag
+    parser = argparse.ArgumentParser(prog="cli.py mandag")
+    parser.add_argument("--utan-analys", action="store_true", help="bara rapporten")
+    parser.add_argument("--utan-omspel", action="store_true", help="hoppa över omspelet")
+    args = parser.parse_args(rest)
+    store = Storage(read_only=True)
+    try:
+        katalog = pool_mandag.folder(store)
+        katalog.mkdir(parents=True, exist_ok=True)
+        with open(katalog / ".lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("mandag: en runda pågår redan.")
+                return 0
+            rapport = pool_mandag.save(
+                store, pool_mandag.build(store, with_replay=not args.utan_omspel))
+            print(f"mandag: rapport {rapport}")
+            if args.utan_analys:
+                return 0
+            svar = mandag_analys.kor(rapport)
+            print(f"mandag: analys {svar}")
+            return 0 if svar["status"] == "klar" else 1
+    finally:
+        store.close()
+
+
+def cmd_mandag_sql(rest: list[str]) -> int:
+    """Läsfråga för måndagsanalysen. Skrivningar nekas av SQLite."""
+    import sqlite3
+    from app import mandag_analys
+    store = Storage(read_only=True)
+    try:
+        print(mandag_analys.sql(store.conn, " ".join(rest)))
+        return 0
+    except (sqlite3.Error, sqlite3.Warning) as exc:
+        print(f"fel: {exc}")
+        return 1
+    finally:
+        store.close()
+
+
+def cmd_mandag_omspel(rest: list[str]) -> int:
+    """Spela om avgjorda omgångar med andra reglage, för måndagsanalysen."""
+    import argparse
+    import itertools
+    from app import pool_mandag
+    tal = lambda text: [float(v) for v in text.split(",") if v.strip()]
+    parser = argparse.ArgumentParser(prog="cli.py mandag-omspel")
+    parser.add_argument("--spel", choices=("8", "13"), default="8")
+    parser.add_argument("--k", type=tal, default=[0.5])
+    parser.add_argument("--krympning", type=tal, default=[None])
+    parser.add_argument("--kryss", type=tal, default=[None])
+    parser.add_argument("--rader", type=int)
+    parser.add_argument("--dagar", type=int, default=pool_mandag.REPLAY_DAYS)
+    parser.add_argument("--minuter", type=float, default=pool_mandag.REPLAY_MINUTES)
+    args = parser.parse_args(rest)
+    arms = [pool_mandag.arm(k, w, x, args.rader)
+            for k, w, x in itertools.product(args.k, args.krympning, args.kryss)]
+    store = Storage(read_only=True)
+    try:
+        rows = pool_mandag.replay(store, dt.datetime.now(dt.timezone.utc), args.dagar,
+                                  arms=arms, minutes=args.minuter, families=(args.spel,))
+    finally:
+        store.close()
+    std = lambda v: "std" if v is None else v
+    print("k\tkrympning\tkryss\trader\tomg\tlovat\tvart\tutfall\tfulla\tvantat\tskillnad_vart\tt")
+    for r in rows:
+        print("\t".join(str(v) for v in (
+            r["k"], std(r["w"]), std(r["kryss"]), r["rows"], r["rounds"], r["promised"], r["worth"],
+            r["actual"], r["full"], r["full_expected"], r["worth_diff"], r["worth_t"])))
+    return 0
+
+
 def cmd_vakt(rest: list[str]) -> int:
     """Driftvakten (app/vakt.py, docs/vakt.md): deterministiska kontroller av
     källprov, jobb, backendloggar, driftkopia, tester, disk och experiment.
@@ -1854,6 +1935,12 @@ def main() -> None:
         sys.exit(cmd_spelai_testnotis(rest))
     elif cmd == "vakt":
         cmd_vakt(rest)
+    elif cmd == "mandag":
+        sys.exit(cmd_mandag(rest))
+    elif cmd == "mandag-sql":
+        sys.exit(cmd_mandag_sql(rest))
+    elif cmd == "mandag-omspel":
+        sys.exit(cmd_mandag_omspel(rest))
     elif cmd == "xgbackfill":
         from app import oddset_data
         store = Storage()

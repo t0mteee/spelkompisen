@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.saman.spelkompisen.mandag</string>
+
+    <!-- Måndagsrundan (app/pool_mandag.py och app/mandag_analys.py,
+         docs/poolmodell-x5.md): testsystemen och kupongerna mot facit, och
+         därefter en Claude-session som bara får läsa. Rapporten skrivs till
+         backend/data/mandag/. Databasen öppnas skrivskyddad. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/saman/spelkompisen/backend/.venv/bin/python</string>
+        <string>-B</string>
+        <string>/Users/saman/spelkompisen/backend/cli.py</string>
+        <string>mandag</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/saman/spelkompisen/backend</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/saman/spelkompisen/backend/.venv/bin:/Users/saman/.local/spelkompisen-runtime/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <!-- Måndag 08:00 lokal tid. Sover servern då körs jobbet vid uppvaknandet. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>8</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/saman/spelkompisen/backend/data/mandag-launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/saman/spelkompisen/backend/data/mandag-launchd.err.log</string>
+</dict>
+</plist>

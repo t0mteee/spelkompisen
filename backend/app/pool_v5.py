@@ -84,9 +84,11 @@ def _norm(values) -> tuple[float, float, float]:
     return tuple(v / total for v in values)
 
 
-def calibrate(p: tuple[float, float, float], source: str = "odds") -> tuple[float, float, float]:
+def calibrate(p: tuple[float, float, float], source: str = "odds",
+              kryss: Optional[float] = None) -> tuple[float, float, float]:
     """Rätta marknadens devigade sannolikhet, framför allt för krysset."""
     a, b = CALIBRATION[source]
+    b = b if kryss is None else kryss
     return _norm([max(v, 1e-6) ** a * (math.exp(b) if i == 1 else 1.0)
                   for i, v in enumerate(p)])
 
@@ -117,8 +119,10 @@ def shrink(p, q_final, w: float) -> tuple[float, float, float]:
     return _norm([pi ** (1.0 - w) * qi ** w for pi, qi in zip(p, q_final)])
 
 
-def match_model(match, minutes: float, fam: str) -> Optional[dict]:
-    """{p, p_market, q_now, q_final} per match, eller None utan underlag."""
+def match_model(match, minutes: float, fam: str, *, w: Optional[float] = None,
+                kryss: Optional[float] = None) -> Optional[dict]:
+    """{p, p_market, q_now, q_final} per match, eller None utan underlag.
+    `w` och `kryss` ersätter SHRINK och kryssrättningen, bara för omspel."""
     outcomes = [match.outcomes[s] for s in SIGNS]
     streck = [o.streck for o in outcomes]
     q_now = (_norm([max(float(v or 0) / 100.0, Q_FLOOR) for v in streck])
@@ -126,10 +130,10 @@ def match_model(match, minutes: float, fam: str) -> Optional[dict]:
     sharp = [o.sharp_prob for o in outcomes]
     fair = [o.fair_prob for o in outcomes]
     if all(v is not None for v in sharp):
-        p, has_odds = calibrate(_norm(sharp), "sharp"), True
+        p, has_odds = calibrate(_norm(sharp), "sharp", kryss), True
     elif all(v is not None for v in fair):
         has_odds = getattr(match, "prob_source", "odds") != "streck"
-        p = calibrate(_norm(fair), "odds") if has_odds else _norm(fair)
+        p = calibrate(_norm(fair), "odds", kryss) if has_odds else _norm(fair)
     elif q_now:
         p, has_odds = q_now, False
     else:
@@ -138,7 +142,7 @@ def match_model(match, minutes: float, fam: str) -> Optional[dict]:
         q_now = q_final = p
     else:
         q_final = forecast_streck(p, q_now, minutes, fam) if has_odds else q_now
-    return {"p": shrink(p, q_final, SHRINK[fam]), "p_market": p, "q_now": q_now, "q_final": q_final}
+    return {"p": shrink(p, q_final, SHRINK[fam] if w is None else w), "p_market": p, "q_now": q_now, "q_final": q_final}
 
 
 def prepare(analysis, minutes: Optional[float] = None, now: Optional[dt.datetime] = None):

@@ -67,7 +67,7 @@ DNS_MARKERS = ("temporary failure in name resolution", "could not resolve host",
 # B. Jobben. (nyckel i tools/spelkompisen_tjanster.py, ska ha PID?)
 JOBS: tuple[tuple[str, bool], ...] = (
     ("backend", True), ("frontend", True), ("snapshot", False), ("pool", False),
-    ("backup", False), ("kalltest", False), ("vakt", False),
+    ("backup", False), ("kalltest", False), ("vakt", False), ("mandag", False),
     # spel-ai-kompisens facitsida (docs/spelai-facit.md), varje minut, dess
     # rollkörningar (var 5:e min) och agentens API och app (KeepAlive, i
     # Spelkompisens sandbox tjanst.sb)

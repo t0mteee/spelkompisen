@@ -179,6 +179,15 @@ SERVICES: tuple[Service, ...] = (
                 "på Idag förrän den körs igen.",
     ),
     Service(
+        "mandag", "Måndagsrundan", "com.saman.spelkompisen.mandag",
+        "Server & övervakning", "utvärdering varje måndag 08:00", scheduled=True,
+        help_text="Jämför varje måndag testsystemens löften och dina kuponger med "
+                  "utfallet och prövar justeringar av modellen. Den ändrar inget "
+                  "själv. Vänteläge mellan körningarna är normalt.",
+        warning="Måndagens utvärdering uteblir. Den kan köras i efterhand, "
+                "inget data går förlorat.",
+    ),
+    Service(
         "menubar", "Serverkontroll", "com.saman.spelkompisen.menubar",
         "Server & övervakning", "lokal status- och tjänstemeny",
         "Statusmenyn kan starta och stoppa tjänster; övriga insamlingar "
