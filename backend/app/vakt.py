@@ -75,6 +75,8 @@ JOBS: tuple[tuple[str, bool], ...] = (
     ("spelai-chatt", True),
     ("spelai-api", True),
     ("spelai-app", True))
+# Agentens jobb vaktas bara när agenten är igång (`app.spelai.AKTIV`).
+AGENT_JOBS = frozenset(key for key, _ in JOBS if key.startswith("spelai"))
 # Insamlingens liv bevisas BARA av append-only-tabeller (observationstids-
 # regeln 1 och 7): `snapshots`/`sharp_snapshots` skrivs vid förändring och
 # hade luckor på 150 resp. 187 min under normal drift 17/9–1/10, medan
@@ -368,7 +370,10 @@ def check_jobb(ctx: Ctx) -> list[dict]:
     tj = _tjanster()
     states = ctx.launchd_states()
     findings, seen = [], {}
+    from . import spelai
     for key, keep_alive in JOBS:
+        if key in AGENT_JOBS and not spelai.AKTIV:
+            continue
         service = tj.BY_KEY.get(key)
         if service is None:
             findings.append(_finding("warning", "jobb", "jobb_okant", key,
@@ -1070,6 +1075,9 @@ ROLL_FEL_I_RAD = 2
 
 
 def check_roller(ctx: Ctx) -> list[dict]:
+    from . import spelai
+    if not spelai.AKTIV:
+        return []
     conn = _ro_connect(ctx.db_path)
     try:
         try:
@@ -1114,8 +1122,11 @@ LIVESPEL_OPPET_EFTER_H = 3
 
 
 def check_livespel(ctx: Ctx) -> list[dict]:
+    from . import spelai
     from .spelai import livekassa
 
+    if not spelai.AKTIV:
+        return []
     conn = _ro_connect(ctx.db_path)
     try:
         try:

@@ -346,10 +346,12 @@ def _pool_pit_freeze(store: Storage, ss: SvenskaSpel, product: str, draw,
         # aldrig stoppa frysningen (den bygger då med 32 %-gränsen).
         try:
             from app import pool_reserve
+            from app import spelai
             from app.spelai import indata as spelai_pending
             pre_now = now or dt.datetime.now(dt.timezone.utc)
             if (pool_system_ledger.freeze_pending(store, product, draw, pre_now)
-                    or spelai_pending.capture_pending(store, product, draw)):
+                    or (spelai.AKTIV
+                        and spelai_pending.capture_pending(store, product, draw))):
                 pre_sharp, _ = pool_sharp_freshness.fresh_sharp(
                     store, product, draw.draw_number, pre_now)
                 refreshed = pool_reserve.refresh_for_build(
@@ -382,14 +384,15 @@ def _pool_pit_freeze(store: Storage, ss: SvenskaSpel, product: str, draw,
         # byggen, så att 30m-paketet når tabellen sekunder efter
         # observationen; egen try, så det aldrig kan fälla PH3-frysningen.
         try:
+            from app import spelai
             from app.spelai import indata as spelai_indata
-            spelai = spelai_indata.capture_due(
+            got = spelai_indata.capture_due(
                 store, product, draw, sharp, movement, jackpot=jackpot,
                 jackpot_source=jackpot_source, now=freeze_now,
-                sharp_stale=stale, reserve_totals=reserve_totals)
-            if spelai.get("captured"):
+                sharp_stale=stale, reserve_totals=reserve_totals) if spelai.AKTIV else {}
+            if got.get("captured"):
                 print(f"{product} omg {draw.draw_number}: spelai-indata "
-                      f"{', '.join(spelai['captured'])}.")
+                      f"{', '.join(got['captured'])}.")
         except Exception as e:  # noqa: BLE001
             print(f"{product}: spelai-indata hoppade över "
                   f"({type(e).__name__}: {e})")
@@ -439,6 +442,9 @@ def _spelai_pending(now: dt.datetime, store: Storage | None = None,
                     product: str | None = None) -> list[dict]:
     """Facitsidans öppna fönster utan indatapaket (`indata.pending_windows`).
     Får aldrig fälla poolvarvet: ett fel ger en tom lista."""
+    from app import spelai
+    if not spelai.AKTIV:
+        return []
     owned = store is None
     try:
         from app.spelai import indata as spelai_indata
@@ -599,7 +605,7 @@ def _atg_pass(force: bool = False) -> dict:
     """ATG:s Big 9/SP96 (beslut driften-2026-10-24-big9-atg): eget varv med egen
     kadens (`atg.fetch_due`) och eget skyddsnät — får aldrig fälla poolvarvet.
     Big 9-omgångar inne i ett facitfönster lämnas till facitsidans paket."""
-    from app import atg
+    from app import atg, spelai
     from app.spelai import big9 as spelai_big9
     try:
         store = Storage()
@@ -610,7 +616,7 @@ def _atg_pass(force: bool = False) -> dict:
         report = atg.run_pass(
             store.conn, clock=lambda: dt.datetime.now(dt.timezone.utc), force=force,
             on_round=lambda conn, product, obs, now: spelai_big9.capture_due(
-                conn, product, obs, now=now))
+                conn, product, obs, now=now) if spelai.AKTIV else {})
     except Exception as exc:  # noqa: BLE001
         report = {"fel": f"{type(exc).__name__}: {exc}"}
     finally:

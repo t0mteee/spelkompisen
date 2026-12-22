@@ -38,6 +38,8 @@ from .tillstand import iso, utc
 # Uppgraderad 2026-12-06 till Generation 4 (`x4`, pool-x3-v2: marknadskalibrerad
 # X-kvotering 1–6 X + normal träffchansvikt). Gammal historik ligger kvar under
 # `standard:dr1-*` / `standard:x3-*`.
+# Agenten är PAUSAD sedan 2026-12-22 och PH3 kör x5. Byt till x5-nycklarna
+# (`ph3.X5_CONFIGS`) innan den startas igen.
 STANDARD_CONFIGS = {
     256: "x4-b256-medel",                   # PH3-championen v4 (X-kvotering 1–6 X)
     512: "x4-b512-medel",                   # PH3-gridens 512-medel v4

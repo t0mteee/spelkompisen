@@ -322,12 +322,10 @@ class StandardLikaPH3Tests(unittest.TestCase):
             self.assertEqual(expected, got, f"{product} {level} ({key})")
             self.assertEqual(len(expected), form["n_rows"])
 
-    def test_256_och_512_lika_ph3(self):
+    def test_256_lika_ph3(self):
+        # Bara x4 på Topptipset fryses fortfarande i PH3. Agenten är pausad; byt
+        # STANDARD_CONFIGS till x5 och utöka testet innan den startas igen.
         self._jamfor("topptipset", 4000, 8, [256])
-        self._jamfor("stryktipset", 4000, 13, [256, 512])
-
-    def test_5000_20000_och_39366_lika_forskningsfamiljerna(self):
-        self._jamfor("europatipset", 2700, 13, [5000, 20000, 39366])
 
     def test_standardconfigs_ar_medel(self):
         for level in nivaer.NIVAER_STORA:

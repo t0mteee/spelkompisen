@@ -610,6 +610,12 @@ class RollerTests(Base):
     """
     NOW = t("2026-10-08T10:00:00Z")
 
+    def setUp(self):
+        super().setUp()
+        paus = mock.patch("app.spelai.AKTIV", True)
+        paus.start()
+        self.addCleanup(paus.stop)
+
     def runs(self, *rows):
         from app.spelai.schema import apply_schema
         store = Storage(self.data / "stryktips.db")
@@ -624,6 +630,15 @@ class RollerTests(Base):
             store.close()
 
     OAUTH = "success: Failed to authenticate: OAuth session expired and could not be refreshed"
+
+    def test_pausad_agent_larmar_varken_om_roller_eller_jobb(self):
+        self.runs(("driften", "fel", "2026-10-08T06:00:00Z", "trasig"),
+                  ("driften", "fel", "2026-10-08T07:00:00Z", "trasig"))
+        with mock.patch("app.spelai.AKTIV", False):
+            self.assertEqual([], vakt.check_roller(self.ctx()))
+            seen = vakt.check_jobb(self.ctx())
+        self.assertFalse([f for f in seen if str(f["key"]).startswith("spelai")])
+        self.assertTrue(all(k.startswith("spelai") for k in vakt.AGENT_JOBS))
 
     def test_tva_fel_i_rad_for_samma_roll_larmar_med_orsak(self):
         self.runs(("forskaren", "klar", "2026-10-06T08:00:00Z", "ok"),
@@ -655,6 +670,12 @@ class RollerTests(Base):
 class LivespelTests(Base):
     """K. Livespel orättat 3 h efter förväntat slut (vakt-v4)."""
     NOW = t("2026-10-12T10:00:00Z")
+
+    def setUp(self):
+        super().setUp()
+        paus = mock.patch("app.spelai.AKTIV", True)
+        paus.start()
+        self.addCleanup(paus.stop)
 
     def spel(self, *, start="2026-10-11T13:00:00Z", settled=False):
         from app.spelai.schema import apply_schema
