@@ -1,5 +1,8 @@
 # Maxtest-utmanaren `mathmax-v4-x3-b39366-ev80` — förregistrering
 
+**AVSLUTAD 2026-12-22, startades aldrig.** Hela max-serien lades ner när poolmodell x5 infördes
+(`docs/poolmodell-x5.md`).
+
 **Status 2026-12-10: förregistrerad, VÄNTAR PÅ GRANSKAREN, fryser inget.**
 Beslut forskaren-2026-12-10-mathmax-v3-dubblett (Saman, val 1): "Ersätt ev80 med en
 ny versionerad utmanare där värdevikten faktiskt påverkar valet (till exempel

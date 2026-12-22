@@ -1,5 +1,8 @@
 # PH3-utmanare `pool-payout-v2` — förregistrering
 
+**AVSLUTAD 2026-12-22.** payout-v2 och payout-v3 är pensionerade och ersatta av poolmodell x5
+(`docs/poolmodell-x5.md`). Frysta rader ligger kvar orörda.
+
 **Status 2026-12-09: payout-v2 körs bara på 8 matcher; 13 matcher mäts av payout-v3 (avsnittet sist).**
 
 **Ursprunglig status: byggstenarna finns och är testade (2026-12-01, nattpasset WP-E). Utmanaren är

@@ -280,7 +280,12 @@ backend/  Python 3.13 + FastAPI + httpx (venv i backend/.venv — INTE uv)
                       regulation_over() är de ENDA definitionerna av "färdigspelad"
   app/pool_system_ledger.py PH3: benchmarksystem frysta T−3h/T−20m, settlade kontrafaktiskt;
                       benchmarks_for(product) är ENDA källan till vad som mäts;
-                      research_families_for() (PH5/mathmax/reducedmax) är aldrig utmanare
+                      research_families_for() (PH5/mathmax/reducedmax) är avslutade
+  app/pool_v5.py      POOLMODELL x5: sannolikhet, slutstreck, radval och löfte (docs/poolmodell-x5.md)
+  app/pool_rad.py     spelrådet per omgång (GET /api/pool/rad)
+  app/pool_mandag.py  MÅNDAGSRUNDAN: löfte mot utfall, omspel med andra reglage, regelstyrda fynd
+  app/mandag_analys.py Claude-sessionen efter rapporten: bara läsverktyg (`cli.py mandag-sql`,
+                      `cli.py mandag-omspel`), 0–3 förslag, ändrar aldrig något
   app/pool_health.py  poolens änd-till-änd-larm (snapshots, frysningar, settlement)
   app/pool_strength_shadow.py pool-strength-blend-v1 (Historik → Poolmodell)
   app/pool_optimizer.py pooloptimerarens radvalskärna (poolopt-topptips256-v1);
@@ -437,28 +442,13 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   512 (3^8 = 6 561 rader; 1 024 vore mattbombning). En `config_key` ändras aldrig i
   efterhand — nya nycklar räcker, ingen migrering. Championen MÅSTE spegla appens
   budgetreglage. Promotion kräver BH-FDR över hela utmanarfamiljen OCH ≥ 40 parade omgångar.
-- **PAYOUT-UTMANARNA (beslut forskaren-2026-12-09-payout-v2-krysskollaps, val 0):**
-  payout-v2 mäts bara på 8 matcher; på Stryk/Europa är den pensionerad PER PRODUKT
-  (`PAYOUT_V2_STOPPED_PRODUCTS`, `retired_for` — nycklarna är globala, så aldrig i
-  `RETIRED_KEYS`). 13 matcher mäts av `payout-v3-*` (`app/pool_payout_v3.py`): x4:s
-  kandidater och X-kvot + payout-v2:s utdelningsmodell och Lazy Greedy
-  (`pool_payout_v2.lazy_greedy_select`, delad). En utmanare ska använda championens
-  kandidatgenerering — byts championen är det en ny utmanarversion, aldrig en ändring.
-- **MATHMAX-V4 VÄNTAR PÅ GRANSKAREN (beslut forskaren-2026-12-10-mathmax-v3-dubblett,
-  val 1):** i `mathmax-v3` läser byggaren aldrig värdevikten, så `-ev80` = `-ev50`.
-  Ersättaren `mathmax-v4-x3-b39366-ev80` (halvgarderingens andra tecken på värde,
-  `value_half`) står i `MATHMAX_PENDING_CONFIGS` och fryses INTE förrän Granskaren
-  godkänt `docs/ph3-mathmax-v4-forregistrering.md`; aktiveringen där är en commit.
-- **STÄDNINGEN 2026-10-18 (beslut koordinatorn-2026-10-18-stada-poolvarianter, val 0):**
-  `RETIRED_KEYS` fick 13 nycklar (`RETIRED_2026_10_18`: tuff på alla budgetar, 144 och
-  1 024 kr, 512 säker, `dr1-b256-medel-sharp`, de tre `poolopt`-armarna). `benchmarks_for`
-  och `research_families_for` filtrerar bort pensionerade nycklar; definitionerna står kvar
-  för historikens parametrar. `HIDDEN_KEYS` (256 säker, PH5:s tre kontroller, mathmax/
-  reducedmax ev80) fryses, settlas och räknas i sina grindar men bär `hidden` i API-svaren
-  och visas inte i UI:t (`visibleResearch`, `forwardView`); prövas igen vid n ≥ 40.
-  Synliga är bara standarderna per nivå (`spelai.frysning.STANDARD_CONFIGS`). Byggaren
-  erbjuder inte längre profilen tuff (backend kan fortfarande bygga den). Att DÖLJA är
-  inte att PENSIONERA — en dold nyckel ska aldrig sluta frysas tyst.
+- **GENERATION x5 (Samans beslut 2026-12-22):** testsystemen är bara `X5_CONFIGS_8/13` och
+  `x4-b256-medel` som referens på Topptipset. Allt äldre (x4, payout, ph5, reducedmax,
+  mathmax inklusive den väntande v4) är pensionerat i `RETIRED_2026_12_22`; raderna ligger
+  kvar orörda. Lägg aldrig till ett testsystem utan en fråga som måndagsrundan kan besvara
+  på några tiotal omgångar ("höll löftet?"), aldrig "vilket tjänade mest". Varje x5-frysning
+  skriver sitt löfte i `pool_system_forecast`. Dolda nycklar finns inte längre: det som inte
+  är värt att visa fryses inte. `docs/poolmodell-x5.md`.
 - **FÄRSKHETSREGELN I PH3 (datumnot, Samans beslut 2026-09-24):** från 2026-09-24T14:11:09Z
   (första pooltick 14:12Z) fryses alla nycklar med bara färsk Pinnacle; inaktuella priser
   listas i frysningens `build_note`. Nycklarna är OFÖRÄNDRADE (båda sidor i varje par får
@@ -476,9 +466,6 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   utmanaren `dr1-b256-medel-sharp` (8-matchsspelen, pensionerad 2026-10-18). En ändrad bas är en ny nyckel,
   aldrig en ändring av championen. Pinnacle är sharp-eligible vid h3 i bara ~20 % av
   Topptipsomgångarna (m20 ~64 %) — h3 är en tunn horisont för allt Pinnacle-baserat där.
-- Research-familjer (`research_families_for`: ph5, mathmax, reducedmax) får nominera,
-  aldrig promovera. `poolopt`-armarna byggdes av `pool_optimizer.rows_for` med
-  prognosomsättningen och UTAN jackpot — exakt som sökningen kördes.
 - **AVLÄSNINGAR (Samans beslut 2026-09-24):** `poolopt` lästes av vid 40 parade omgångar
   (2026-09-24: ingen cell passerad, `docs/poolopt-v1-avlasning-2026-09-24.md`) och
   pensionerades 2026-10-18 före den sista avläsningen vid 120 — grinden står `avslutad`
@@ -558,6 +545,8 @@ docs/claude-md-bakgrund-2026-09-02.md  evidensen bakom reglerna i den här filen
   spelar upp poolmatcharen offline. Kör den efter varje ändring i poolens insamling —
   efter paketet 2026-09-14 med `--sedan 2026-09-14` och jämför tabellen
   "Observationsfönstret"; `pool_match_diagnostic` svarar sedan på vilket namn som avvisades.
+- **Måndagsrundan:** `cd backend && .venv/bin/python -B cli.py mandag [--utan-analys]`
+  (launchd måndagar 08:00); pröva reglage med `cli.py mandag-omspel --spel 8 --k 0.5,0.75`.
 - **Driftvakten:** `cd backend && .venv/bin/python -B cli.py vakt [--tester-nu|--utan-tester]
   [--utan-fetch]` kör alla kontroller manuellt; `tools/tjanster.sh status vakt`.
 - **spel-ai-kompisen:** `cd backend && .venv/bin/python -B cli.py spelai-tick` (manuell tick);
@@ -770,7 +759,10 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   `currentNetSale` = omsättning, `drawEvents[].match.participants[].isoCode` = flaggor.
 - `/draws/{nr}/result` ger `distribution` (faktiska vinstnivåer/utdelningar).
 - **Jackpot**: `/draw/1/jackpots` (matcha på productId + drawNumber — `fund` på draws är
-  opålitligt). Belopp som svensk decimalsträng ("6000000,00").
+  opålitligt). Belopp som svensk decimalsträng ("6000000,00"). **Beloppet är HELA toppotten,
+  inte ett tillägg:** toppotten = max(ordinarie pott, jackpot) (36 av 36 avgjorda
+  jackpotomgångar, 2026-12-22). Gäller `builder._prize_pools` och `tierPool` i
+  `lib/poolEv.js`. Summera dem aldrig.
 - Vinstplaner OMMÄTTA 2026-07-24 mot settlementlagret:
   **Stryktipset** 40/15/12/25, **Europatipset har EGEN plan** 39/**22**/12/25.
   Splitsen summerar till < 1 (Stryk 0,92, Europa 0,98); resten går till jackpotfonder.
@@ -802,7 +794,7 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   Sannolikhetskälla i prioritetsordning: SvS-odds → sharp (Pinnacle) → streck.
 - **Värde-kvot** = fair_prob ÷ (streck/100). > 1.08 grönt (köpläge), < 0.92 rött (överspelat).
 - **EV per rad** (poolspel): P(rad) × utdelning där utdelning = pott_nivå / (fält × P_folk(rad) + 1),
-  cappad vid potten. Jackpot/rullpott läggs på toppnivån **före radvalet**.
+  cappad vid potten. Jackpotten är ett golv för toppotten (max-regeln) **före radvalet**.
   Medvinnare per nivå via Poisson-binomial. +1 = du själv.
   `evalRows` (frontend, `src/lib/poolEv.js`) och `build_ev_system` (backend) — håll dem konsistenta.
 - **κ för poolmedvinnare** skattas som `Σ faktiska vinnare / Σ prognos` med omgången som
@@ -822,17 +814,22 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   (`jackpot_source='verified_endpoint'`) ≤ `regCloseTime` — aldrig `draw.fund`, aldrig
   dagens jackpotlista; NULL = oobserverad, aldrig 0. `_projected_turnover` är jackpotblind
   tills `JACKPOT_MODEL_MIN_N` (30/produkt).
-- **Värderader**: score = P(rad)^k × EV(rad) där k = 2·(1−value_weight).
-  **Byggaren i appen (beslut koordinatorn-2026-10-18-stada-byggaren-2, val 0):** värdevikten
-  är LÅST på 50 % och reglaget gömt (`lib/builderOptions.js`, `BUILDER_VALUE_WEIGHT`) —
-  även vid strategin säker, som i PH3 (`dr1-*-saker`) mäts med 0,2. Systemtyperna är bara
-  Värderader (förval), Reducerat och Matematiskt; Färgreducering, Egen reducering och
-  Svenska Spels R-system bär `hidden` i `SYSTEM_BASE`/`SYSTEM_SVS`. Radprofilerna
-  (Träffsäkrare, Radform v1, Täckningstest v1) och Två kompletterande kuponger erbjuds inte.
-  Backend och `builder.py` bygger allt som förut (delad kod med max-systemen); `ROW_MODELS`
-  står kvar för historiska kupongers etiketter.
+- **Värderader = poolmodell x5** (`app/pool_v5.py`, `docs/poolmodell-x5.md`): kryssrättad och
+  krympt sannolikhet, prognos för slutstrecket, exakt radval över alla 3^8/3^13 rader på
+  P(rad)^(1+k) × väntad utdelning, k = 2·(1−value_weight). Ingen X-kvot, inget kryssgolv.
+  Konstanterna är låsta under `MODEL_VERSION`; nya värden = ny version och nya nycklar.
+  Appen: Standard = 0,75, Säkrare = 0,5 (`lib/builderOptions.js`). Värdera alltid en analys
+  som gått genom `pool_v5.prepare` (API: `prob_pool`, `streck_final`), aldrig `fair_prob`
+  mot dagens streck. Färgreducering, Egen reducering, R-system och de gamla radprofilerna är
+  dolda men byggs av backend för historikens skull.
+- **Spelrådet** (`app/pool_rad.py`, `GET /api/pool/rad`): spela, spela litet, hoppa över,
+  eller vänta när det är mer än ett dygn kvar. 13 matcher får aldrig mer än "spela litet".
+  "Spela" betyder historiskt ungefär jämnt ut. Skriv aldrig att det är lönsamt.
+- **Tre siffror per förslag** (`components/SpelRad.jsx`): chans till full pott, typisk vinst
+  och vad liknande system gett per 100 kr UTAN de tre bästa omgångarna. Historiken gäller
+  bara radvalet x5 och får inte visas för system byggda av hela tecken.
 - **X-skydd (`pool-draw-risk-v2`):** vid total ≤ 2,25 skyddas X från 29,5 %
-  (32 % utan total) i ALLA automatiska systembyggen. Totalen sparas point-in-time.
+  (32 % utan total) i de teckenbaserade byggena (Reducerat, Matematiskt); x5 har inget X-skydd. Totalen sparas point-in-time.
   **v2 (Samans beslut 2026-11-06, "X-skydd via Kambi"):** Pinnacles total först; saknas
   den styr Svenska Spels/Kambis Ö/U-lina (`pool_reserve.build_totals` vid byggets as-of,
   `builder.apply_reserve_totals` — samma i appen, PH3 och spelai-paketets
@@ -982,16 +979,20 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
 - Tillstånd sparas i `localStorage` (`svs_state`); bootstrap återställer. Omladdning
   börjar i Idag när adressen saknar hash (återinför inte `svs_v3_view`). En hash är
   DIREKTLÄNKSKONTRAKTET (`lib/routes.js`, 2026-09-13): `#/kuponger[/id]`,
-  `#/tester[/test[/produkt/omg/horisont/nyckel]]`, `#/facit[/spel]`, `#/pool`,
+  `#/mandag`, `#/tester[/test[/produkt/omg/horisont/nyckel]]`, `#/facit[/spel]`, `#/pool`,
   `#/oddset[/fokus]`, `#/labb`, `#/live` öppnar direkt där, även efter omladdning. Navigering
   pushar hash; stäng/"← Tillbaka" backar i webbläsarhistoriken.
+- **"För nördar"** (`lib/nerd.js`, kryssruta i sidfoten, av som standard): döljer Labb,
+  Tester, Signal-facit, simuleringar och Kelly-vyer. Nya mätvyer läggs bakom den. Texten
+  utanför ska gå att förstå utan facktermer.
 - Inga `cursor: help`-frågetecken; förklaringar som title-tooltips.
 - Oddset-delen: röd = oddset NER (ökad vinstchans), grön = UPP (vm-konvention).
 - **Idag** är en lätt översikt: `/api/dashboard/oddset`, `/api/oddset/predictions/summary`
   `/api/pool/played?live=false` och `/api/pool/live` (färdigräknad) — aldrig de fulla
   rapporterna, och Idag räknar aldrig själv liverättning. Idag visar "Live nu" och Mina
-  kuponger ÖVERST (nya egna resultat inom 7 dygn) och ett Tester-kort
-  med bara nyheter ur `/api/pool/tests` (underlag klart/granskad), aldrig `/api/pool/systems`. Idag startar inget
+  kuponger ÖVERST (nya egna resultat inom 7 dygn), spelrådet per spelstopp och senaste
+  måndagsrundan; Tester-kortet (bara nyheter ur `/api/pool/tests`) och Signal-facit bara för
+  nördar, aldrig `/api/pool/systems`. Idag startar inget
   nätarbete de första 650 ms; sekundära kort väntar 1 200 ms; timers och requests rensas
   vid vybyte. Driftlarm (pool, V2.2, Oddset-tystnad) visas överst på Idag.
 - **Live** (`#/live`, 2026-10-15, `src/live/LiveView.jsx` + `lib/liveView.js`): alla
@@ -1003,6 +1004,10 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
   `payout_forecast` som Mina kuponger — som återanvänder hubbens kupongbild när den är
   ≤ 45 s. "Krävs för alla rätt" = heja-matrisens `top` per öppen match. LIVEBILD, aldrig
   facit. `/api/payouts` delar svaret i 60 s per (produkt, omgång).
+- **Oddset visar bara värde på odds upp till 4,00** (`lib/oddsetValue.js`,
+  `oddset_value.NOTIFY_MAX_ODDS`): däröver har flaggorna inte slagit stängningspriset. De
+  loggas och mäts som förut. **Ingen livespelsrekommendation** någonstans: radarn är för att
+  följa matcher (signalerna gav −11 %, livespelen −16 % till december 2026).
 - **Oddset** laddar progressivt: `/api/oddset/matches?light=true&compact=true&movement=false&limit=40`
   först, hela `compact=true`-listan efter 1,2 s; råa `pts` bara för öppnad match via
   `/api/oddset/movement`. 40 matcher renderas åt gången. Återinför inte all historik i
@@ -1019,8 +1024,8 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
   desktop, sortval + samma kortordning på mobil. `limit` kapar EFTER sorteringen — slicea
   aldrig `rows` före anropet. Skapa aldrig tabbspecifika kopior.
 - **YTGRÄNSEN: Historik = 100 % POOL, Labb = 100 % ODDS.** Sammanhörande data får inte
-  spridas över två vyer. Historik har sedan 2026-09-13 TRE underflikar: **Mina kuponger**
-  (verkligt spelade; öppnas först), **Tester** (katalogen ur `/api/pool/tests`, en rad
+  spridas över två vyer. Historik har underflikarna **Mina kuponger**
+  (verkligt spelade; öppnas först), **Måndagsrundan** (`historik/Mandag.jsx`), **Tester** (bara för nördar) (katalogen ur `/api/pool/tests`, en rad
   per experiment med samma statustrappa som `cli.py gater`; 5 000-test, Max-tester,
   poolopt, Standardjämförelsen och Poolstyrka bor här) och **Facit & prognos** (EN
   produktväljare styr prognos och omsättning). Blanda aldrig verkliga pengar
@@ -1083,6 +1088,10 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
 - **Driftvakten (2026-10-01):** en ny insamlare, källa eller tjänst ska synas för vakten —
   tjänster läggs i `spelkompisen_tjanster.SERVICES` och `vakt.JOBS`. Livstecken mäts bara på
   append-only-tabeller, aldrig på förändringsserier. Driftlarm visas på Idag, aldrig via ntfy.
+- **spel-ai-kompisen är PAUSAD sedan 2026-12-22 (Samans beslut):** `app.spelai.AKTIV = False`,
+  `AGENT_ACTIVE = false` i `lib/labels.js` och de sex tjänsterna stoppade med `--permanent`.
+  Starta den inte igen utan Samans besked; stegen står i `app/spelai/__init__.py`. Reglerna
+  nedan gäller om den startas.
 - **spel-ai-kompisen (Samans beslut 2026-10-01):** agenten arbetar i det privata repot
   `~/spel-ai-kompisen` och får ALDRIG ändra Spelkompisen. Dess kod körs bara i sandbox:
   förslag via `app/spelai/sandbox.py` + `agent.sb` (inget nät, bara stdout läses), tjänsterna
@@ -1115,11 +1124,11 @@ måste Saman lägga in en Bash-behörighetsregel — se `docs/live-kallor-2026-0
 - En agent i taget i serverns arbetskatalog. Kör aldrig samma datainsamlare samtidigt på
   två datorer (`docs/AI-OVERLAMNING-SERVER.md`).
 - Kör `cli.py gater` innan ett nytt shadow-spår startas: skörda det som är moget först.
-- **Löpande omgångsanalys (Samans order 2026-12-07):** förutsätt ALDRIG att en ny eller
-  driftsatt poolmodell "är bra" bara för att testerna är gröna. Varje avgjord 13-matchsomgång
-  (Stryktipset/Europatipset) ska följas upp med `backend/scripts/omgangsanalys.py` (kört
-  automatiskt av Forskaren via `efteranalys` i `app/spelai/roller.py` samt vid extern
-  uppföljning): kontrollera krysskalibrering (`snitt-X` mot marknadens `E[#X]`, `0 X`-andel,
-  `0–1 X`-andel), koncentration/dolda spikar (≥90 %), tidig överlevnad på 12/13 rätt, spelade
-  kuponger och synk mot `spel-ai-kompisen`. Strukturella byggarfel flaggas direkt efter
-  omgång 1–2 (vänta inte 40 omgångar; 40-omgångarsgränsen gäller bara bevisad ROI-vinst).
+- **Måndagsrundan (Samans order 2026-12-22, ersätter Forskarens omgångsanalys):**
+  `cli.py mandag` (launchd `com.saman.spelkompisen.mandag`, måndagar 08:00) jämför
+  testsystemen och spelade kuponger med facit, spelar om 120 dagar med andra reglage och
+  låter en Claude-session som bara får läsa föreslå 0–3 justeringar. Resultatet ligger i
+  `backend/data/mandag/` och får ALDRIG in i git (spelade kuponger). Sessionen ändrar inget;
+  en justering införs först på Samans ja, som ny version. Förutsätt aldrig att en ny modell
+  är bra bara för att testerna är gröna. Strukturella byggarfel rättas direkt efter
+  omgång 1–2.
