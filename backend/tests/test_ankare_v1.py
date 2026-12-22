@@ -177,6 +177,25 @@ class NotisvaktTests(unittest.TestCase):
                 store.close()
 
 
+    def test_odds_over_fyra_loggas_men_larmas_inte(self) -> None:
+        seen = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=5)
+        m = _match({
+            "smarkets": {"1x2": _market({"1": 1.7, "X": 4.0, "2": 5.0}, seen)},
+            "svenskaspel": {"1x2": _market({"1": 1.6, "X": 3.6, "2": 7.0}, seen)},
+        })
+        oddset_value.attach_value([m])
+        self.assertGreaterEqual(m["value"]["1x2"]["2"]["q"], oddset_value.Q_NOTIFY)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Storage(Path(tmp) / "t.db")
+            try:
+                with mock.patch.object(oddset_value.notify, "enabled", return_value=False):
+                    oddset_value.log_and_notify(store, [m])
+                self.assertIsNone(store.meta_get("oddset_ntfy_edge:m1:1x2:2"))
+                self.assertIn("2", {r["sign"] for r in store.oddset_clv_rows()})
+            finally:
+                store.close()
+
+
 class StangningTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

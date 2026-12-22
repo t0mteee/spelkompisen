@@ -121,6 +121,9 @@ Q_NOTIFY = 0.015       # push-notis på KVALITET q = edge/(odds−1) (Kelly-ande
                        # 0.015 ≈ edge 1,5 % @ 2.0, 3 % @ 3.0, 21 % @ 15.0.
 STEAM_FLAG_PP = 3.5    # 🔥 markant (6h- eller 24h-skift)
 STEAM_STRONG_PP = 6.0
+NOTIFY_MAX_ODDS = 4.0  # flaggor över 4,00 har inte slagit stängningspriset. De
+                       # loggas i facitet som förut men larmas inte. Samma
+                       # gräns som MAX_VALUE_ODDS i frontend (lib/oddsetValue.js).
 STEAM_NOTIFY_PP = 5.0  # push på 6h-skiftet (snabb rörelse = träningsmatch-caset)
 
 _MARKET_SIGNS = {"1x2": ("1", "X", "2"), "ah": ("H", "A"), "ou": ("O", "U"),
@@ -609,7 +612,7 @@ def log_and_notify(store: Storage, matches: list[dict],
                     "anchor2_source": None, "anchor2_fair": None,
                     "anchor2_edge": None, "anchor2_note": None})
                 n_logged += 1
-                if v.get("q", 0) >= Q_NOTIFY:
+                if v.get("q", 0) >= Q_NOTIFY and v["odds"] <= NOTIFY_MAX_ODDS:
                     if not _fresh(m["id"], v.get("book"), market):
                         n_gated += 1   # priset ej sett i detta varv — larma inte
                         continue
