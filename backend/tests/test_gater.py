@@ -12,7 +12,7 @@ from tests.test_research_gate import freeze
 REQUIRED = {"spar", "namn", "status", "n", "krav", "dagar", "dagar_krav", "ci", "anm"}
 SPAR = {"sharp-clv", "wp5-ledger", "v2.2", "radar-blindtest", "ph3-champion",
         "poolstyrka", "ph4-pit-v4", "pit-total-v1",
-        "ph5-v6", "mathmax-v3", "reducedmax-v4", "poolopt-v1 (avslutad)", "max40-v1 (avslutad)"}
+        "ph5-v6 (avslutad)", "mathmax-v3 (avslutad)", "reducedmax-v4 (avslutad)", "poolopt-v1 (avslutad)", "max40-v1 (avslutad)"}
 PROGNOS = {"topptipset": {"ph4_oot": 102, "ph4_oot_krav": 40},
            "stryktipset": {"ph4_oot": 8, "ph4_oot_krav": 40}, "basis": "test"}
 
@@ -34,7 +34,7 @@ class GaterTests(unittest.TestCase):
             self.assertEqual(REQUIRED, set(g))
         text = gater.format_report(payload)
         for s in SPAR:
-            self.assertIn(s, text)
+            self.assertIn(s[:22], text)
         # Versionen på researchraderna kommer ur nycklarna, aldrig ur en etikett.
         self.assertNotIn("mathmax-v1", text)
 
@@ -70,9 +70,9 @@ class GaterTests(unittest.TestCase):
                 freeze(self.store, "stryktipset", draw, "h3", k, correct_max=10, payout_complete=1)
         for k in keys[:2]:
             freeze(self.store, "stryktipset", 5003, "h3", k, correct_max=10, payout_complete=1)
-        rows = {r["namn"]: r for r in gater._research(self.store) if r["spar"] == "ph5-v6"}
+        rows = {r["namn"]: r for r in gater._research(self.store) if r["spar"] == "ph5-v6 (avslutad)"}
         r = rows["stryktipset 180 min"]
-        self.assertEqual(("samlar", 2, 40), (r["status"], r["n"], r["krav"]))
+        self.assertEqual(("avslutad", 2, 40), (r["status"], r["n"], r["krav"]))
         self.assertIn("3 frysta omg", r["anm"])
         self.assertIn("saknad arm 1", r["anm"])
         self.assertIn("docs/ph5-forward-2026-08-15.md", r["anm"])
@@ -93,7 +93,7 @@ class GaterTests(unittest.TestCase):
         self.assertEqual(("granskad: ej stöd", 102, 40), (t["status"], t["n"], t["krav"]))
         self.assertIn("skördad 2026-09-02 vid 48 omg", t["anm"])
         self.assertIn("nytt manifest", t["anm"])
-        self.assertEqual("samlar", rows["out-of-time stryktipset"]["status"])
+        self.assertEqual("avslutad", rows["out-of-time stryktipset"]["status"])
 
     def test_ph4_utan_artefakt_ar_underlag_klart_inte_granskad(self):
         with patch.object(gater, "PH4_STATUS_PATH", Path(self.tmp.name) / "saknas.json"), \

@@ -386,102 +386,17 @@ class SystemLedgerTests(unittest.TestCase):
             self.store, "topptipset", draw, now=NOW, code_version="test")
         self.assertEqual(0, rep2["frozen"])                 # aldrig dubbelfrysning
 
-    def test_ph5_forward_fryser_fyra_5000_raderskontroller_research_only(self):
-        close = NOW + dt.timedelta(minutes=178)
-        draw = _draw_fixture(close, n_events=13, product="stryktipset")
-        draw.draw_number = pool_system_ledger.PH5_FORWARD_START_DRAW
-
-        rep = pool_system_ledger.freeze_due(
-            self.store, "stryktipset", draw, now=NOW, code_version="test")
-
-        ordinary = len(pool_system_ledger.benchmarks_for("stryktipset"))
-        research = pool_system_ledger.research_configs_for(
-            "stryktipset", draw.draw_number)
-        self.assertEqual(ordinary + len(research), rep["frozen"])
-        rows = self.store.conn.execute(
-            "SELECT config_key,n_rows,cost_kr,rows_hash FROM pool_system_ledger "
-            "WHERE config_key LIKE 'ph5-v6-x4-%' ORDER BY config_key").fetchall()
-        self.assertEqual(4, len(rows))
-        self.assertTrue(all((r[1], r[2]) == (5000, 5000.0) for r in rows))
-        self.assertEqual(4, len({r[3] for r in rows}))
-        # Modellbyte 2026-12-06 (x4) + payout-v3-utmanare (payout-v2 stoppad
-        # på 13 matcher 2026-12-09): x4 256 medel (champion), x4 256 säker
-        # (dold), x4 512 medel, payout-v3 256 & 512.
-        self.assertEqual(5, len(pool_system_ledger.benchmarks_for("stryktipset")))
-        self.assertEqual((), pool_system_ledger.research_configs_for(
-            "stryktipset", draw.draw_number - 1))
-
-        groups = pool_system_ledger.summary(self.store)["groups"]
-        ph5 = [g for g in groups
-               if g["config_key"].startswith("ph5-v6-x4-")]
-        self.assertEqual(4, len(ph5))
-        self.assertTrue(all(g["research"] for g in ph5))
-        self.assertTrue(all(not g["promotion_eligible"] for g in ph5))
-
-    def test_ph5_forward_galler_europatipset_fran_egen_startomgang(self):
-        start = pool_system_ledger.PH5_FORWARD_START_DRAW_BY_PRODUCT[
-            "europatipset"]
-        close = NOW + dt.timedelta(minutes=178)
-        draw = _draw_fixture(close, n_events=13, product="europatipset")
-        draw.draw_number = start
-
-        rep = pool_system_ledger.freeze_due(
-            self.store, "europatipset", draw, now=NOW, code_version="test")
-
-        ordinary = len(pool_system_ledger.benchmarks_for("europatipset"))
-        research = pool_system_ledger.research_configs_for(
-            "europatipset", draw.draw_number)
-        self.assertEqual(ordinary + len(research), rep["frozen"])
-        rows = self.store.conn.execute(
-            "SELECT config_key,n_rows,rows_hash FROM pool_system_ledger "
-            "WHERE config_key LIKE 'ph5-v6-x4-%' ORDER BY config_key").fetchall()
-        self.assertEqual(
-            ["ph5-v6-x4-b5000-byggarslump",
-             "ph5-v6-x4-b5000-favoritrad",
-             "ph5-v6-x4-b5000-maxev", "ph5-v6-x4-b5000-medel"],
-            [r[0] for r in rows])
-        self.assertTrue(all(r[1] == 5000 for r in rows))
-        self.assertEqual(4, len({r[2] for r in rows}))   # fyra olika radmängder
-        # Serien får inte bakfyllas: en tidigare omgång ger ingen forwardfamilj.
-        self.assertEqual((), pool_system_ledger.research_configs_for(
-            "europatipset", start - 1))
-        # Och den gäller ENBART de två utpekade produkterna.
-        self.assertEqual((), pool_system_ledger.research_configs_for(
-            "topptipset", start))
-
-    def test_bada_nya_maxtester_startar_framat_och_bara_for_13_matchsspelen(self):
-        stryk_start = pool_system_ledger.MAX_TEST_START_DRAW_BY_PRODUCT[
-            "stryktipset"]
-        euro_start = pool_system_ledger.MAX_TEST_START_DRAW_BY_PRODUCT[
-            "europatipset"]
-
-        before = pool_system_ledger.research_families_for(
-            "stryktipset", stryk_start - 1)
-        at_start = pool_system_ledger.research_families_for(
-            "stryktipset", stryk_start)
-
-        self.assertEqual(set(), set(before))
-        self.assertEqual({"ph5", "mathmax", "reducedmax"}, set(at_start))
-        for family in ("mathmax", "reducedmax"):
-            self.assertNotIn(family, pool_system_ledger.research_families_for(
-                "europatipset", euro_start - 1))
-            self.assertIn(family, pool_system_ledger.research_families_for(
-                "europatipset", euro_start))
-            self.assertNotIn(family, pool_system_ledger.research_families_for(
-                "topptipset", 99999))
-        self.assertNotIn("max40", at_start)  # piloten är avslutad
-
-    def test_mathmax_v4_vantar_pa_granskaren_och_fryses_inte(self):
-        # Beslut forskaren-2026-12-10-mathmax-v3-dubblett, val 1: definierad
-        # och förregistrerad, men aldrig schemalagd förrän Granskaren godkänt.
-        pending = {c["key"] for c in pool_system_ledger.MATHMAX_PENDING_CONFIGS}
-        self.assertEqual({"mathmax-v4-x3-b39366-ev80"}, pending)
-        for product in pool_system_ledger.MAX_TEST_PRODUCTS:
-            keys = {c["key"] for c in pool_system_ledger.research_configs_for(
-                product, 99999)}
-            self.assertFalse(pending & keys)
-            self.assertIn("mathmax-v3-x3-b39366-ev80", keys)
-        self.assertFalse(pending & set(pool_system_ledger.RETIRED_KEYS))
+    def test_avslutade_forsoksserier_fryses_aldrig_mer(self):
+        """Städningen 2026-12-22: PH5, matematiskt max och reducerat max är
+        slut, och mathmax-v4 startades aldrig."""
+        ended = {c["key"] for c in (*pool_system_ledger.PH5_FORWARD_CONFIGS,
+                                    *pool_system_ledger.MATHMAX_FORWARD_CONFIGS,
+                                    *pool_system_ledger.REDUCEDMAX_FORWARD_CONFIGS)}
+        self.assertTrue(ended <= set(pool_system_ledger.RETIRED_KEYS))
+        for product in ("stryktipset", "europatipset", "topptipset"):
+            self.assertEqual((), pool_system_ledger.research_configs_for(product, 99999))
+        for family in ("ph5", "mathmax", "reducedmax", "poolopt", "max40"):
+            self.assertTrue(pool_system_ledger.RESEARCH_GATES[family]["closed"], family)
 
     def test_build_config_rows_skickar_vardehalven_till_byggaren(self):
         draw = _draw_fixture(
@@ -602,13 +517,14 @@ class SystemLedgerTests(unittest.TestCase):
         self.assertEqual((0, 0), (r1["frozen"], r2["frozen"]))
 
     def test_benchmarkmatrisen_ar_forregistrerad(self):
-        all_benches = (*pool_system_ledger.BENCHMARKS_V4,
+        all_benches = (*pool_system_ledger.X5_CONFIGS,
+                       *pool_system_ledger.BENCHMARKS_V4,
                        *pool_system_ledger.BENCHMARKS_V3,
                        *pool_system_ledger.BENCHMARKS)
         keys = [b["key"] for b in all_benches]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(1, sum(b["primary"] for b in all_benches))
-        # Generation 2 (12, pensionerade) + Gen 3 (x3, 3, pensionerade) + Gen 4 (x4, 3 aktiva).
+        self.assertEqual(7, len(pool_system_ledger.X5_CONFIGS))
         self.assertEqual(12, len(pool_system_ledger.BENCHMARKS))
         self.assertEqual(3, len(pool_system_ledger.BENCHMARKS_V3))
         self.assertEqual(3, len(pool_system_ledger.BENCHMARKS_V4))
@@ -624,7 +540,8 @@ class SystemLedgerTests(unittest.TestCase):
         # aldrig in.
         retired_in_matrix = (set(pool_system_ledger.RETIRED_2026_10_18)
                              | set(pool_system_ledger.RETIRED_2026_12_04)
-                             | set(pool_system_ledger.RETIRED_2026_12_06))
+                             | set(pool_system_ledger.RETIRED_2026_12_06)
+                             | set(pool_system_ledger.RETIRED_2026_12_22))
         for retired in pool_system_ledger.RETIRED_KEYS:
             if retired not in retired_in_matrix:
                 self.assertNotIn(retired, keys)
@@ -646,18 +563,6 @@ class SystemLedgerTests(unittest.TestCase):
         # Taket filtrerar fortfarande generationens definition: en b1024-nyckel
         # kan aldrig bli en Topptipset-frysning även om den återinfördes.
         self.assertIn(1024.0, {b["budget"] for b in pool_system_ledger.BENCHMARKS})
-        # Efter städningen 2026-10-18 + payout-utmanarna: 8-matchsspelen kör
-        # payout-v2, 13-matchsspelen payout-v3 (beslut forskaren-2026-12-09-
-        # payout-v2-krysskollaps, val 0).
-        for product in ("stryktipset", "europatipset"):
-            self.assertEqual(
-                ["x4-b256-saker", "x4-b256-medel", "x4-b512-medel",
-                 "payout-v3-b256-medel", "payout-v3-b512-medel"],
-                [b["key"] for b in pool_system_ledger.benchmarks_for(product)])
-        self.assertEqual(
-            ["x4-b256-saker", "x4-b256-medel", "x4-b512-medel",
-             "payout-v2-b256-medel", "payout-v2-b512-medel"],
-            [b["key"] for b in pool_system_ledger.benchmarks_for("topptipset")])
         # Championen måste överleva taket i ALLA produkter, annars har
         # rapporten ingen baslinje att jämföra mot.
         for product in ("topptipset", "stryktipset"):
@@ -774,36 +679,25 @@ class ChampionReportTests(unittest.TestCase):
         self.assertFalse(group["primary"])
 
 
-    def test_payout_v2_pa_13_matcher_ar_pensionerad_och_raderna_kvar(self):
-        """Beslut forskaren-2026-12-09-payout-v2-krysskollaps, val 0: payout-v2
-        stoppas på Stryk/Europa men fortsätter på 8 matcher; gamla rader står
-        kvar som pensionerade, payout-v3 tar 13-matchsplatsen i jämförelsen."""
-        champion = pool_system_ledger.CHAMPION_KEY
+    def test_gamla_modellen_jamfors_bara_pa_topptipset(self):
+        """x5 (2026-12-22): x4-b256-medel fortsätter som jämförelse på 8 matcher
+        men är pensionerad på 13, där jackpoträttningen bytte räkneregel."""
+        champion, old = (pool_system_ledger.CHAMPION_KEY,
+                         pool_system_ledger.X4_REFERENCE_KEY)
         for product in ("stryktipset", "topptipset"):
             for draw in (1, 2, 3):
                 self._row(champion, draw, 256.0, 0.0, product=product)
-                self._row("payout-v2-b256-medel", draw, 256.0, 100.0,
-                          product=product)
-        self._row("payout-v3-b256-medel", 1, 256.0, 50.0,
-                  product="stryktipset")
+                self._row(old, draw, 256.0, 100.0, product=product)
         groups = {(g["product"], g["config_key"]): g for g in
                   pool_system_ledger.summary(self.store)["groups"]}
-        stryk_v2 = groups[("stryktipset", "payout-v2-b256-medel")]
-        self.assertTrue(stryk_v2["retired"])
-        self.assertEqual(3, stryk_v2["n_frozen"])
-        self.assertFalse(groups[("topptipset", "payout-v2-b256-medel")]["retired"])
-        self.assertFalse(groups[("stryktipset", "payout-v3-b256-medel")]["retired"])
-        self.assertTrue(pool_system_ledger.retired_for(
-            "europatipset", "payout-v2-b512-medel"))
-        self.assertFalse(pool_system_ledger.retired_for(
-            "topptipsetextra", "payout-v2-b512-medel"))
-
-        report = pool_system_ledger.champion_report(self.store)
-        keys = {(r["product"], c["config_key"]) for r in report["rows"]
+        self.assertTrue(groups[("stryktipset", old)]["retired"])
+        self.assertEqual(3, groups[("stryktipset", old)]["n_frozen"])
+        self.assertFalse(groups[("topptipset", old)]["retired"])
+        keys = {(r["product"], c["config_key"])
+                for r in pool_system_ledger.champion_report(self.store)["rows"]
                 for c in r["challengers"]}
-        self.assertIn(("topptipset", "payout-v2-b256-medel"), keys)
-        self.assertNotIn(("stryktipset", "payout-v2-b256-medel"), keys)
-        self.assertIn(("stryktipset", "payout-v3-b256-medel"), keys)
+        self.assertIn(("topptipset", old), keys)
+        self.assertNotIn(("stryktipset", old), keys)
 
 
 class SystemDetailTests(unittest.TestCase):
@@ -952,8 +846,9 @@ class SystemDetailTests(unittest.TestCase):
         self.assertEqual("2026-08-01T11:50:00Z",
                          event["market_observed_at"])
         self.assertTrue(event["draw_risk"]["protected"])
-        self.assertTrue(event["draw_risk"]["applied"])
-        self.assertTrue(detail["draw_risk_applied"])
+        # x5 har inget X-golv: kryssen kommer med för sin egen sannolikhet.
+        self.assertFalse(event["draw_risk"]["applied"])
+        self.assertFalse(detail["draw_risk_applied"])
 
     def test_oppet_test_visar_de_exakt_frysta_raderna_fore_facit(self):
         self.store.conn.execute(
@@ -1028,7 +923,8 @@ class SystemDetailTests(unittest.TestCase):
         self.assertEqual(1, len(report["tests"]))
         self.assertEqual(key, report["tests"][0]["config_key"])
         self.assertEqual(5000, report["summary"]["rows_per_test"])
-        self.assertEqual(1, report["summary"]["draws"])
+        self.assertEqual(1, report["summary"]["all_draws"])
+        self.assertEqual(0, report["summary"]["draws"])      # serien är avslutad
 
     def test_mathmax_overview_ar_separerad_och_visar_paroverlapp(self):
         configs = pool_system_ledger.MATHMAX_FORWARD_CONFIGS
@@ -1058,12 +954,7 @@ class SystemDetailTests(unittest.TestCase):
         self.assertEqual({"EV medel", "EV högt"},
                          {test["label"] for test in mathmax["tests"]})
         self.assertEqual(39366, mathmax["summary"]["rows_per_test"])
-        self.assertEqual(1, mathmax["summary"]["paired_freezes"])
-        self.assertEqual(0.5, mathmax["summary"]["average_overlap"])
-        self.assertTrue(all(test["paired_overlap"] == 0.5
-                            for test in mathmax["tests"]))
-        self.assertTrue(all(test["unique_rows"] == 2
-                            for test in mathmax["tests"]))
+        self.assertTrue(all(test["retired"] for test in mathmax["tests"]))
         detail = pool_system_ledger.system_detail(
             self.store, "stryktipset", 4968, "h3", configs[0]["key"])
         self.assertEqual("mathmax", detail["research_family"])
@@ -1395,11 +1286,8 @@ class PoolOptForwardTests(unittest.TestCase):
 
 
 class StadningTests(unittest.TestCase):
-    """Beslut koordinatorn-2026-10-18-stada-poolvarianter, val 0: bara
-    standarderna synliga, tretton nycklar pensionerade, sex aktiva men dolda."""
-
-    STANDARD = {"x4-b256-medel", "x4-b512-medel", "ph5-v6-x4-b5000-medel",
-                "reducedmax-v4-x4-b20000-ev50", "mathmax-v3-x3-b39366-ev50"}
+    """Städningen 2026-12-22: högst sex system per spel, inga dolda, och allt
+    gammalt ligger kvar som arkiv."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1409,30 +1297,38 @@ class StadningTests(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
-    def test_standarderna_ar_synliga_och_ingen_ar_dold_eller_pensionerad(self):
-        from app.spelai.frysning import STANDARD_CONFIGS
-        self.assertEqual(self.STANDARD, set(STANDARD_CONFIGS.values()))
-        self.assertFalse(self.STANDARD & pool_system_ledger.HIDDEN_KEYS)
-        self.assertFalse(self.STANDARD & set(pool_system_ledger.RETIRED_KEYS))
-        self.assertFalse(pool_system_ledger.HIDDEN_KEYS
-                         & set(pool_system_ledger.RETIRED_KEYS))
-        self.assertEqual(13, len(pool_system_ledger.RETIRED_2026_10_18))
+    def test_familjerna_ar_sma_och_utan_dolda_system(self):
+        eight = [b["key"] for b in pool_system_ledger.benchmarks_for("topptipset")]
+        thirteen = [b["key"] for b in pool_system_ledger.benchmarks_for("stryktipset")]
+        self.assertEqual(["x5-b256", "x5-b512", "x5-b256-sakrare", "x4-b256-medel"], eight)
+        self.assertEqual(["x5-b256", "x5-b512", "x5-b5000", "x5-b5000-sakrare",
+                          "x5-b20000", "x5-b39366"], thirteen)
+        self.assertFalse(pool_system_ledger.HIDDEN_KEYS)
+        for product in ("topptipset", "stryktipset"):
+            self.assertEqual({}, pool_system_ledger.research_families_for(product, 9999))
+            self.assertFalse({b["key"] for b in pool_system_ledger.benchmarks_for(product)}
+                             & set(pool_system_ledger.RETIRED_KEYS))
 
-    def test_pensionerade_fryses_inte_dolda_fryses_och_markeras(self):
+    def test_x5_fryses_med_sitt_lofte_och_gamla_rader_ligger_kvar(self):
         close = NOW + dt.timedelta(minutes=178)
-        draw = _draw_fixture(close, n_events=13, product="stryktipset")
-        draw.draw_number = pool_system_ledger.PH5_FORWARD_START_DRAW
-        pool_system_ledger.freeze_due(
-            self.store, "stryktipset", draw, now=NOW, code_version="test")
-        frozen = {k for (k,) in self.store.conn.execute(
-            "SELECT config_key FROM pool_system_ledger")}
-        self.assertFalse(frozen & set(pool_system_ledger.RETIRED_KEYS))
-        # Grupp 2 fortsätter frysas trots att den döljs.
-        self.assertTrue(pool_system_ledger.HIDDEN_KEYS <= frozen)
-        self.assertTrue(self.STANDARD <= frozen)
+        draw = _draw_fixture(close, n_events=8, product="topptipset")
+        for _ in range(2):              # andra varvet ändrar ingenting
+            pool_system_ledger.freeze_due(
+                self.store, "topptipset", draw, now=NOW, code_version="test")
+        rows = {r["config_key"]: r for r in self.store.conn.execute(
+            "SELECT * FROM pool_system_ledger")}
+        self.assertEqual({b["key"] for b in pool_system_ledger.benchmarks_for("topptipset")},
+                         set(rows))
+        self.assertEqual(256, rows["x5-b256"]["n_rows"])
+        promises = {r["config_key"]: r for r in self.store.conn.execute(
+            "SELECT * FROM pool_system_forecast")}
+        self.assertEqual({k for k in rows if k.startswith("x5")}, set(promises))
+        promise = promises["x5-b256"]
+        self.assertAlmostEqual(178, promise["minutes_left"], delta=1)
+        self.assertTrue(0 < promise["p_full"] < 1)
+        self.assertGreater(promise["expected_kr"], 0)
+        self.assertEqual(8, len(json.loads(promise["model_json"])))
 
-        # En historisk rad för en pensionerad nyckel ligger kvar och visas som
-        # pensionerad, aldrig som en levande utmanare.
         self.store.conn.execute(
             "INSERT INTO pool_system_ledger (product, draw_number, horizon, "
             "config_key, frozen_at, lag_min, timely, code_version, budget, "
@@ -1445,38 +1341,7 @@ class StadningTests(unittest.TestCase):
         groups = {g["config_key"]: g
                   for g in pool_system_ledger.summary(self.store)["groups"]}
         self.assertTrue(groups["dr1-b256-tuff"]["retired"])
-        self.assertFalse(groups["dr1-b256-tuff"]["hidden"])
-        self.assertTrue(groups["x4-b256-saker"]["hidden"])
-        self.assertFalse(groups["x4-b256-saker"]["retired"])
-        for key in self.STANDARD:
-            self.assertFalse(groups[key]["hidden"] or groups[key]["retired"], key)
-
-        ph5 = pool_system_ledger.ph5_overview(self.store)
-        hidden = {t["config_key"] for t in ph5["tests"] if t["hidden"]}
-        self.assertEqual({"ph5-v6-x4-b5000-byggarslump",
-                          "ph5-v6-x4-b5000-favoritrad",
-                          "ph5-v6-x4-b5000-maxev"}, hidden)
-        self.assertTrue(all(g["hidden"] == (g["config_key"] in hidden)
-                            for g in ph5["groups"]))
-        self.assertEqual(hidden, {c["key"] for c in ph5["configs"] if c["hidden"]})
-
-    def test_championrapporten_markerar_dold_utmanare(self):
-        for draw in (1, 2, 3):
-            for key in ("x4-b256-medel", "x4-b256-saker", "x4-b512-medel"):
-                self.store.conn.execute(
-                    "INSERT INTO pool_system_ledger (product, draw_number, horizon, "
-                    "config_key, frozen_at, lag_min, timely, code_version, budget, "
-                    "strategy, value_weight, row_price, n_rows, cost_kr, "
-                    "events_order, rows_text, rows_hash, n_events_covered, "
-                    "turnover_used, turnover_basis, jackpot_used, correct_max, "
-                    "payout_kr, payout_complete) VALUES ('stryktipset',?,'m20',?,"
-                    "'2026-12-06T10:00:00Z',1,1,'test',256,'medel',0.5,1.0,256,"
-                    "256.0,'1,2','1,1','h',2,1000,'live',0,10,100.0,1)",
-                    (draw, key))
-        self.store.conn.commit()
-        entry = pool_system_ledger.champion_report(self.store)["rows"][0]
-        flags = {c["config_key"]: c["hidden"] for c in entry["challengers"]}
-        self.assertEqual({"x4-b256-saker": True, "x4-b512-medel": False}, flags)
+        self.assertFalse(groups["x5-b256"]["retired"])
 
 
 if __name__ == "__main__":

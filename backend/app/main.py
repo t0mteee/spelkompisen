@@ -17,6 +17,7 @@ import math
 import statistics
 import subprocess
 import threading
+import time as _time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -26,9 +27,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import config  # noqa: F401 — laddar .env (ODDS_API_KEY) vid import
 from . import steam as steam_mod
 from .analysis import analyze_draw, analysis_to_dict
-from .builder import (build_math_system, build_ev_math_system, build_reduced_system,
+from .builder import (_prize_pools, build_math_system, build_ev_math_system, build_reduced_system,
                       build_guarantee_system, build_svs_rsystem,
-                      build_ev_system, build_complementary_ev_systems,
+                      build_complementary_ev_systems,
                       build_topptips_row_shape_system,
                       build_color_system, SVS_R12,
                       kappa_for, system_to_dict,
@@ -124,7 +125,6 @@ _pool_live_lock = threading.Lock()
 
 
 def _jackpots_for_ui(ss: SvenskaSpel) -> dict | None:
-    import time as _time
     now = _time.monotonic()
     hit = _jackpots_cache.get("hit")
     if hit and now - hit[0] < _JACKPOTS_TTL_S:
@@ -151,7 +151,6 @@ def _pool_live_states(store: Storage,
     gör bara det första källanropen. Samma nyckel betyder samma unika
     produkt/omgångar, oberoende av kupongernas ordning.
     """
-    import time as _time
 
     draw_keys = tuple(sorted(keys))
     if not draw_keys:
@@ -507,6 +506,16 @@ def _payout_ratio(plan: dict) -> float:
     med 1/andel − 1 (Stryk +67 %, inte +54 %).
     """
     return plan["ratio"] * sum(plan["splits"].values())
+
+
+def _spelvarde(plan: dict, turnover: float | None, jackpot: float | None) -> float:
+    """Andel av omsättningen som betalas ut i den här omgången, med jackpot.
+
+    Jackpotbeloppet är hela toppotten: bara det som överstiger den ordinarie
+    potten är extra (builder._prize_pools, uppmätt på 36 omgångar)."""
+    if not turnover:
+        return _payout_ratio(plan)
+    return sum(_prize_pools(turnover, plan, jackpot or 0.0).values()) / turnover
 
 
 # Grind för en jackpotjusterad omsättningsprognos (förregistrerad 2026-09-02):
@@ -1030,9 +1039,8 @@ def _draw_pots(store: Storage, product: str, draw: int) -> dict | None:
     live_sale = _pool_live_sale.get((product, int(draw)))
     if live_sale and live_sale > turnover:
         turnover = live_sale
-    per_level = {int(c): round(turnover * plan["ratio"] * s)
-                 for c, s in plan["splits"].items()}
-    per_level[max(per_level)] += round(jackpot)
+    per_level = {int(c): round(v) for c, v in
+                 _prize_pools(turnover, plan, jackpot).items()}
     return {"turnover": turnover, "jackpot": jackpot, "observed_at": row[2],
             "per_level": per_level, "plan": plan}
 
@@ -1373,7 +1381,6 @@ def payouts(product: str = "stryktipset", draw: int | None = None):
     """Prispott per vinstnivå beräknad från AKTUELL omsättning och Svenska Spels
     officiella vinstplan. Antal vinnare (och därmed kr/vinnare) räknar frontend
     ut från nuvarande streck. EV blir då rätt — inte baserat på förra omgången."""
-    import time as _time
     key = (product, draw)
     hit = _payouts_cache.get(key)
     if hit and _time.monotonic() - hit[0] < _PAYOUTS_TTL_S:
@@ -1407,10 +1414,10 @@ def _payouts_uncached(product: str, draw: int | None) -> dict:
     # bruttoandelen: Stryktipsets splits summerar till 0,92 så rubriken visade
     # 65 % när verklig utbetalning är 59,7 % (uppmätt, se _payout_ratio).
     payout_ratio = _payout_ratio(plan)
-    spelvarde = payout_ratio + (jackpot / turnover if turnover else 0.0)
+    spelvarde = _spelvarde(plan, turnover, jackpot)
     projected = _projected_turnover(
         product, turnover, close_iso=d.reg_close_time) or turnover
-    spelvarde_proj = payout_ratio + (jackpot / projected if projected else 0.0)
+    spelvarde_proj = _spelvarde(plan, projected, jackpot)
     basis = _projection_basis(product, d.reg_close_time)
     return {"available": turnover > 0, "draw_number": d.draw_number,
             "product": product,   # frontend behöver den för κ-korrektionen
@@ -1429,9 +1436,58 @@ def _payouts_uncached(product: str, draw: int | None) -> dict:
 
 @app.get("/api/analysis")
 def analysis(product: str = "stryktipset", draw: int | None = None):
+    from . import pool_v5
     from .pool_input_health import report
     a = _analyze(product, draw)
-    return {**analysis_to_dict(a), "input_health": report(a)}
+    health = report(a)
+    if product in PRIZE_PLANS:
+        pool_v5.annotate(a)
+    return {**analysis_to_dict(a), "input_health": health}
+
+
+_rad_cache: dict[tuple, tuple[float, dict]] = {}
+
+
+@app.get("/api/pool/rad")
+def pool_rad(product: str = "topptipset", draw: int | None = None):
+    """Spelrådet för en omgång: spela, spela litet eller hoppa över
+    (app/pool_rad.py). Räknas om högst en gång i minuten per omgång."""
+    from . import pool_rad as rad_mod
+    plan = PRIZE_PLANS.get(product)
+    if not plan:
+        raise HTTPException(404, f"Inget spelråd för {product}")
+    key = (product, draw)
+    hit = _rad_cache.get(key)
+    if hit and _time.monotonic() - hit[0] < 60:
+        return hit[1]
+    a = _analyze(product, draw)
+    jackpot = 0.0
+    try:
+        with SvenskaSpel() as ss:
+            jackpot = ss.get_jackpot(product, a.draw_number) or 0.0
+    except Exception:  # noqa: BLE001 — rådet blir försiktigare utan jackpot
+        logger.warning("Jackpot saknas i rådet för %s", product, exc_info=True)
+    turnover = _valuation_turnover(product, a)
+    out = {**rad_mod.advise(a, plan, turnover, jackpot),
+           "jackpot": jackpot, "turnover": turnover,
+           "reg_close_time": a.reg_close_time,
+           "spelvarde": round(_spelvarde(plan, turnover, jackpot), 4)}
+    if len(_rad_cache) > 32:
+        _rad_cache.clear()
+    _rad_cache[key] = (_time.monotonic(), out)
+    return out
+
+
+def _valuation_turnover(product: str, a) -> float:
+    """Väntad SLUTomsättning, aldrig under den aktuella."""
+    current = a.turnover or 0.0
+    if current <= 0:
+        return 0.0
+    try:
+        return max(current, _projected_turnover(
+            product, current, close_iso=a.reg_close_time) or current)
+    except Exception:  # noqa: BLE001 — prognosfel ska inte blockera bygget
+        return current
 
 
 @app.get("/api/spikar")
@@ -1455,7 +1511,7 @@ def system(product: str = "stryktipset",
            colors: str = "",
            bounds: str = "",
            jackpot: float | None = Query(None, ge=0),
-           value_weight: float = 0.5,
+           value_weight: float = 0.75,
            row_model: str = Query(
                "standard", pattern="^(standard|hit|row_shape_v1|portfolio_v1)$"),
            complementary: bool = False):
@@ -1498,21 +1554,18 @@ def system(product: str = "stryktipset",
     # dominant och skapar glädje-EV. Övriga byggare använder inte omsättningen
     # för själva teckenvalet men får samma ärliga värderingshorisont efteråt.
     current_turnover = a.turnover or 0.0
-    valuation_turnover = current_turnover
-    turnover_basis = "live"
-    if plan and valuation_turnover > 0:
-        try:
-            projected_turnover = (
-                _projected_turnover(product, valuation_turnover,
-                                    close_iso=a.reg_close_time)
-                or valuation_turnover)
-        except Exception:  # prognosfel ska inte blockera ett spelbart system
-            projected_turnover = valuation_turnover
-        if projected_turnover > valuation_turnover:
-            valuation_turnover = projected_turnover
-            turnover_basis = "projected"
+    valuation_turnover = (_valuation_turnover(product, a) if plan
+                          else current_turnover)
+    turnover_basis = "projected" if valuation_turnover > current_turnover else "live"
     if (ev or ev_math or color) and valuation_turnover > (a.turnover or 0.0):
         a.turnover = valuation_turnover
+    # Poolmodell x5: alla byggare och all värdering läser kalibrerade
+    # sannolikheter och väntat slutstreck. Undantag: de två låsta experimenten,
+    # som ska räkna precis som när de registrerades.
+    from . import pool_rad as rad_mod, pool_v5
+    market = a
+    if plan and a.matches and row_model in ("standard", "hit"):
+        a = pool_v5.prepare(a)
     row_shape_kappa = None
     complementary_system = None
     complementary_meta = None
@@ -1540,11 +1593,11 @@ def system(product: str = "stryktipset",
                 s, complementary_system, complementary_meta = (
                     build_complementary_ev_systems(
                         a, strategy, budget, row_price=a.row_price or 1.0,
-                        value_weight=vw, plan=plan, jackpot=jp))
+                        value_weight=vw, plan=plan, jackpot=jp, draw_risk=False))
             else:
-                s = build_ev_system(
-                    a, strategy, budget, row_price=a.row_price or 1.0,
-                    value_weight=vw, plan=plan, jackpot=jp)
+                s = pool_v5.build_system(
+                    a, strategy, budget, plan, jp,
+                    row_price=a.row_price or 1.0, value_weight=vw)
         elif ev_math:
             s = build_ev_math_system(
                 a, strategy, budget, row_price=a.row_price or 1.0,
@@ -1585,6 +1638,11 @@ def system(product: str = "stryktipset",
     def attach_portfolio(system, use_row_shape: bool = False):
         if not plan or valuation_turnover <= 0 or system is None:
             return
+        if system.prognos is None:
+            known = materialize_system_rows(system, cap=50_000)
+            if known:
+                system.prognos = pool_v5.system_forecast(
+                    a, known, plan, valuation_turnover, jp, a.row_price or 1.0)
         concrete_rows = materialize_system_rows(system)
         if concrete_rows is None:
             system.portfolio_mc = {
@@ -1610,8 +1668,11 @@ def system(product: str = "stryktipset",
     # Bygganropet hämtar en egen analys. Märk just dess input, inte ett
     # äldre/nyare analyssvar som råkar visas i webbläsaren.
     from .pool_input_health import report
-    response["input_health"] = report(a)
+    response["input_health"] = report(market)
     response["row_model"] = row_model
+    if plan and response.get("num_rows"):
+        response["history"] = rad_mod.history_for(
+            len(market.matches), response["num_rows"])
     if experiment_audit:
         response["experiment_audit"] = experiment_audit
     response["row_model_label"] = {

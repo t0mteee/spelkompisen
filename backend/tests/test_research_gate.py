@@ -58,14 +58,14 @@ class ResearchGateTests(unittest.TestCase):
             freeze(self.store, "europatipset", 2610, "m20", k, correct_max=8, payout_complete=1)
 
         rep = psl.research_gate(self.store, "ph5")
-        self.assertEqual(("ph5-v6", 40, False), (rep["version"], rep["required"], rep["closed"]))
+        self.assertEqual(("ph5-v6", 40, True), (rep["version"], rep["required"], rep["closed"]))
         cells = {(c["unit"], c["horizon"]): c for c in rep["cells"]}
         c = cells[("stryktipset", "h3")]
         self.assertEqual((5, 1, 4, 1), (c["forward_draws"], c["open_draws"],
                                         c["settled_draws"], c["paired_draws"]))
         self.assertEqual({"saknad arm": 1, "sen frysning": 1, "utdelning ej komplett": 1},
                          c["dropout"])
-        self.assertEqual("samlar", c["status"])
+        self.assertEqual("avslutad", c["status"])        # x5 tog över 2026-12-22
         self.assertEqual(1, cells[("europatipset", "m20")]["paired_draws"])
         self.assertEqual(2, len(cells))
 
@@ -105,19 +105,14 @@ class ResearchGateTests(unittest.TestCase):
         self.assertIn("pensionerad 2026-10-18", c["note"])
         self.assertIn("avläst vid 40 par 2026-09-24: ej passerad", c["note"])
 
-    def test_maxtest_ar_preliminart_fran_tio_par_och_klart_vid_fyrtio(self):
+    def test_maxtestet_ar_avslutat_och_blir_aldrig_klart(self):
         keys = [c["key"] for c in psl.MATHMAX_FORWARD_CONFIGS]
-        for draw in range(5000, 5010):
+        for draw in range(5000, 5040):
             for k in keys:
                 freeze(self.store, "stryktipset", draw, "m20", k, correct_max=9, payout_complete=1)
         cell = psl.research_gate(self.store, "mathmax")["cells"][0]
-        self.assertEqual((10, "samlar", "preliminärt från 10 par"),
+        self.assertEqual((40, "avslutad", psl.X5_CLOSED_NOTE),
                          (cell["paired_draws"], cell["status"], cell["note"]))
-        for draw in range(5010, 5040):
-            for k in keys:
-                freeze(self.store, "stryktipset", draw, "m20", k, correct_max=9, payout_complete=1)
-        cell = psl.research_gate(self.store, "mathmax")["cells"][0]
-        self.assertEqual((40, "underlag klart"), (cell["paired_draws"], cell["status"]))
 
     def test_max40_ar_avslutad(self):
         rep = psl.research_gate(self.store, "max40")

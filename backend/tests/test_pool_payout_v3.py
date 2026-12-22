@@ -86,16 +86,16 @@ class PayoutV3Tests(unittest.TestCase):
 
     def test_frysningen_bygger_v3_via_ledgern(self):
         a = _analysis()
-        bench = next(b for b in pool_system_ledger.benchmarks_for("stryktipset")
+        # Pensionerad 2026-12-22, men gamla frysningar ska gå att bygga om.
+        bench = next(b for b in pool_system_ledger.PAYOUT_V3_CHALLENGERS
                      if b["key"] == "payout-v3-b512-medel")
         rows, n_rows, cost, note = pool_system_ledger.build_config_rows(
             a, bench, "m20", PLAN, 0.0)
         self.assertEqual(512, n_rows)
         self.assertIn(pool_payout_v3.VERSION, note)
-        self.assertNotIn("payout-v2-b256-medel", {
-            b["key"] for b in pool_system_ledger.benchmarks_for("europatipset")})
-        self.assertNotIn("payout-v3-b256-medel", {
-            b["key"] for b in pool_system_ledger.benchmarks_for("topptipsetstryk")})
+        for product in ("stryktipset", "europatipset", "topptipsetstryk"):
+            self.assertFalse(any(b["key"].startswith("payout-") for b in
+                                 pool_system_ledger.benchmarks_for(product)))
 
 
 if __name__ == "__main__":

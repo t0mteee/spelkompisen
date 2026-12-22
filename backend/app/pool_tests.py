@@ -18,19 +18,22 @@ from .storage import Storage
 # Ordningen är katalogens ordning: det man följer först överst.
 CATALOG: tuple[dict, ...] = (
     {"id": "standard", "title": "Standardjämförelsen", "icon": "📋", "kind": "ph3",
-     "purpose": "Slår 512 kr medel (eller den dolda 256 kr säker) appens champion 256 kr medel? "
-                "Parade omgångar, FDR över hela familjen. Övriga utmanare pensionerade 2026-10-18.",
-     "doc": "docs/ph3-gate-2026-07-26.md", "coupons": "benchmark"},
+     "purpose": "Håller poolmodell x5 det den lovar? Fyra system på Topptipset och sex på "
+                "Stryk- och Europatipset fryses före varje spelstopp. Facit läses i måndagsrundan.",
+     "doc": "docs/poolmodell-x5.md", "coupons": "benchmark"},
     {"id": "ph5", "title": "5 000-testet", "icon": "🧪", "kind": "research",
+     "archived": True,
      "purpose": "Ger Värderader mer tillbaka än Max-EV, Favoritrad och Slumpurval på samma "
                 "5 000 rader, samma omgång och samma frystid? Kontrollarmarna fryses dolda "
                 "och prövas vid 40 parade omgångar.",
      "doc": "docs/ph5-forward-2026-08-15.md", "coupons": "research"},
     {"id": "mathmax", "title": "Matematiskt max 39 366", "icon": "🧮", "kind": "research",
+     "archived": True,
      "purpose": "Ett äkta M-system (3 spikar, 1 halv, 9 hela): tjänar EV medel eller EV högt "
                 "mest på fulla garderingar? EV högt fryses dold och prövas vid 40 parade omgångar.",
      "doc": "docs/maxtester-2026-08-29.md", "coupons": "research"},
     {"id": "reducedmax", "title": "Reducerat max 20 000", "icon": "✂️", "kind": "research",
+     "archived": True,
      "purpose": "Största reducerade systemet som ryms i den externa radvägen: EV medel mot EV högt "
                 "på 20 000 rader. EV högt fryses dold och prövas vid 40 parade omgångar.",
      "doc": "docs/maxtester-2026-08-29.md", "coupons": "research"},
@@ -46,10 +49,12 @@ CATALOG: tuple[dict, ...] = (
                 "per horisont, aldrig systeminput. Ligger kvar för revision.",
      "doc": "docs/pool-strength-forward-manifest-v2.json", "coupons": None},
     {"id": "total", "title": "Ö/U-totalen", "icon": "📏", "kind": "total",
+     "archived": True,
      "purpose": "Bär Pinnacles huvudtotal information om oavgjort utöver X-priset? Först då vet vi "
                 "om X-skyddet är en riskregel eller en modell.",
      "doc": "docs/pool-pit-total-v1-2026-09-02.md", "coupons": None},
     {"id": "ph4", "title": "Streckrörelse pit-v4", "icon": "📐", "kind": "ph4",
+     "archived": True,
      "purpose": "Förbättrar streck och streckrörelse matchsannolikheterna över ren Pinnacle vid "
                 "180 min? Topptipset skördad; Stryk/Europa samlar.",
      "doc": "docs/ph4-forward-status.json", "coupons": None},
@@ -60,7 +65,16 @@ CATALOG: tuple[dict, ...] = (
 
 # Senaste DOKUMENTERADE beslut per experiment — datum, utfall, källa. Bara
 # avskrifter av det som står i respektive dokument; inget beslutas här.
+_X5_ENDED = {"date": "2026-12-22", "verdict": "avslutad",
+             "text": "Ersatt av poolmodell x5. Grinden på 40 parade omgångar kunde inte skilja "
+                     "varianterna åt; det hade krävt hundratals till tusentals omgångar.",
+             "doc": "docs/poolmodell-x5.md"}
+_PINNACLE_ENDED = {"date": "2026-12-22", "verdict": "avslutad",
+                   "text": "Testet jämför mot Pinnacle, som är avstängt sedan 2026-11-05. "
+                           "Inget mer underlag kan samlas.",
+                   "doc": "docs/poolmodell-x5.md"}
 DECISIONS: dict[str, dict] = {
+    "ph5": _X5_ENDED, "mathmax": _X5_ENDED, "reducedmax": _X5_ENDED, "total": _PINNACLE_ENDED,
     "ph4": {"date": "2026-09-02", "verdict": "granskad: ej stöd",
             "text": "Topptipset: streck + streckrörelse slår inte ren Pinnacle vid 180 min "
                     "(Δlogloss +0,013, KI90 täcker noll). Promotion nej; Stryk/Europa samlar "
@@ -81,12 +95,11 @@ DECISIONS: dict[str, dict] = {
                            "rader ändras. Ny kohort mot anchor-v1 bara efter ett eget "
                            "förregistrerat beslut (beslut 2026-11-06-v22-manifest-pinnacle).",
                    "doc": "docs/pool-strength-forward-manifest-v2.json"},
-    "standard": {"date": "2026-10-18", "verdict": "städad",
-                 "text": "Bara 256 kr medel (champion) och 512 kr medel syns; 256 kr säker fryses "
-                         "dold. Tuff på alla budgetar, 144 och 1 024 kr, 512 kr säker och "
-                         "Pinnacle-basen är pensionerade (beslut koordinatorn-2026-10-18-"
-                         "stada-poolvarianter). Ingen förbättring påstås.",
-                 "doc": "docs/plan.md"},
+    "standard": {"date": "2026-12-22", "verdict": "infört",
+                 "text": "Poolmodell x5 är standard: rättat kryss, prognos för slutstrecket, "
+                         "jackpot som hel toppott och inget X-kvotat radval. Femton gamla "
+                         "testsystem är avslutade.",
+                 "doc": "docs/poolmodell-x5.md"},
 }
 
 # Statustrappan i rangordning: katalogens rubrikstatus är den cell som kommit
@@ -131,7 +144,7 @@ def _version(test: dict, cells: list[dict]) -> str | None:
     if test["kind"] == "strength" and cells:
         namn = cells[0]["namn"]
         return namn[namn.find("(") + 1:namn.find(")")] if "(" in namn else None
-    return {"total": "pit-total-v1", "ph4": "pit-v4", "ph3": "gen 4 (x4)"}.get(test["kind"])
+    return {"total": "pit-total-v1", "ph4": "pit-v4", "ph3": "x5"}.get(test["kind"])
 
 
 def _open_coupons(store: Storage) -> dict[str, int]:
@@ -141,7 +154,7 @@ def _open_coupons(store: Storage) -> dict[str, int]:
                 "max40": psl.MAX40_RETIRED_CONFIGS,
                 "standard": (*psl.BENCHMARKS_V4, *psl.BENCHMARKS_V3, *psl.BENCHMARKS,
                              *psl.RETIRED_BENCHMARKS, *psl.PROB_BASE_CHALLENGERS,
-                             *psl.PAYOUT_V2_CHALLENGERS,
+                             *psl.PAYOUT_V2_CHALLENGERS, *psl.X5_CONFIGS,
                              *psl.PAYOUT_V3_CHALLENGERS)}
     key_to_test = {}
     for test_id, configs in families.items():

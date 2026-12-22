@@ -42,6 +42,11 @@ from .storage import Storage
 PH4_STATUS_PATH = Path(__file__).resolve().parents[2] / "docs" / "ph4-forward-status.json"
 
 
+# Pinnacle spärrade Sverige 2026-11-05. Spår vars fråga är "bättre än
+# Pinnacle?" kan inte få mer underlag och räknas som avslutade.
+UTAN_PINNACLE = "avslutad 2026-12-22: kräver Pinnacle, som är avstängt sedan 2026-11-05"
+
+
 def _row(spar: str, namn: str, status: str, *, n=None, krav=None,
          dagar=None, dagar_krav=None, ci=None, anm: str = "") -> dict:
     return {"spar": spar, "namn": namn, "status": status, "n": n, "krav": krav,
@@ -195,8 +200,8 @@ def _pit_total(store: Storage) -> list[dict]:
     out = []
     for horizon, h in rep["horizons"].items():
         status = ("underlag klart" if h["complete"] >= rep["required_complete_draws"]
-                  else "samlar")
-        anm = (f"{h['observed']} Topptipsomgångar observerade · "
+                  else "avslutad")
+        anm = (f"{UTAN_PINNACLE} · {h['observed']} Topptipsomgångar observerade · "
                f"{h['eligible_rows']}/{h['rows']} matcher med total")
         if h["other_observed"]:
             anm += f" · 13-matchsspel {h['other_observed']} omg (utanför grinden)"
@@ -266,8 +271,9 @@ def _ph4_oot(store: Storage) -> list[dict]:
     for product, v in rep.items():
         if not (isinstance(v, dict) and "ph4_oot" in v):
             continue
-        status = "underlag klart" if v["ph4_oot"] >= v["ph4_oot_krav"] else "samlar"
-        anm = ""
+        ready = v["ph4_oot"] >= v["ph4_oot_krav"]
+        status = "underlag klart" if ready else "avslutad"
+        anm = "" if ready else UTAN_PINNACLE
         check = (harvest["checks"].get(product) if harvest else None) or {}
         if check.get("enough_forward_draws"):
             status = "granskad: stöd" if check.get("ci_entirely_better") else "granskad: ej stöd"

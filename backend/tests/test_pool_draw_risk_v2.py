@@ -180,29 +180,32 @@ class FrysningTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_freeze_pending_foljer_frysningen(self):
-        draw = draw_fixture(self.close, self.now, n_events=13)
+        # Bara den gamla modellen (x4, Topptipset) läser Ö/U sedan 2026-12-22.
+        draw = draw_fixture(self.close, self.now, n_events=8, product="topptipset")
         early = self.close - dt.timedelta(minutes=200)
-        self.assertFalse(ph3.freeze_pending(self.store, "stryktipset", draw, early))
-        self.assertTrue(ph3.freeze_pending(self.store, "stryktipset", draw, self.now))
-        ph3.freeze_due(self.store, "stryktipset", draw, now=self.now, code_version="test")
-        self.assertFalse(ph3.freeze_pending(self.store, "stryktipset", draw, self.now))
+        self.assertFalse(ph3.freeze_pending(self.store, "topptipset", draw, early))
+        self.assertTrue(ph3.freeze_pending(self.store, "topptipset", draw, self.now))
+        ph3.freeze_due(self.store, "topptipset", draw, now=self.now, code_version="test")
+        self.assertFalse(ph3.freeze_pending(self.store, "topptipset", draw, self.now))
+        big = draw_fixture(self.close, self.now, n_events=13)
+        self.assertFalse(ph3.freeze_pending(self.store, "stryktipset", big, self.now))
 
     def test_ph3_och_standarden_lika_med_kambi_och_noten_sager_det(self):
-        draw = draw_fixture(self.close, self.now, n_events=13)
+        draw = draw_fixture(self.close, self.now, n_events=8, product="topptipset")
         for sign, odds in (("1", 2.4), ("X", 3.1), ("2", 3.0)):
             draw.matches[0].outcomes[sign].odds = odds
-        lagg_till_omgang(self.store, "stryktipset", 5000, self.close)
+        lagg_till_omgang(self.store, "topptipset", 5000, self.close)
         totals = {m.event_number: {"line": 2.25, "over_odds": 1.9, "under_odds": 1.9,
                                    "observed_at": self.now.isoformat(), "source": r.SOURCE}
                   for m in draw.matches}
-        ph3.freeze_due(self.store, "stryktipset", draw, now=self.now,
+        ph3.freeze_due(self.store, "topptipset", draw, now=self.now,
                        code_version="test", reserve_totals=totals)
         text, note = self.store.conn.execute(
             "SELECT rows_text, build_note FROM pool_system_ledger WHERE "
             "config_key=?", (frysning.STANDARD_CONFIGS[256],)).fetchone()
-        self.assertIn("SvS/Kambi i 13 matcher (pool-draw-risk-v2)", note)
+        self.assertIn("SvS/Kambi i 8 matcher (pool-draw-risk-v2)", note)
         payload = json.loads(json.dumps(indata.build_payload(
-            self.store, "stryktipset", draw, "30m", {}, {}, None, "missing", None,
+            self.store, "topptipset", draw, "30m", {}, {}, None, "missing", None,
             self.now, reserve_totals=totals)))
         analysis, jp = frysning.analysis_from_payload(payload)
         self.assertEqual(r.SOURCE, analysis.matches[0].total_source)

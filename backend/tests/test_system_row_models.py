@@ -57,8 +57,8 @@ class SystemRowModelTests(unittest.TestCase):
 
     def test_hit_profile_forces_zero_weight(self) -> None:
         with (mock.patch("app.main._analyze", return_value=self._analysis()),
-              mock.patch("app.main.build_ev_system",
-                         return_value=object()) as build,
+              mock.patch("app.pool_v5.build_system",
+                         return_value=SimpleNamespace(prognos=None)) as build,
               mock.patch("app.main.system_to_dict", return_value={})):
             response = self._call(row_model="hit", value_weight=0.9)
 
@@ -84,8 +84,8 @@ class SystemRowModelTests(unittest.TestCase):
 
     def test_hit_profile_is_available_for_thirteen_match_games(self) -> None:
         with (mock.patch("app.main._analyze", return_value=self._analysis()),
-              mock.patch("app.main.build_ev_system",
-                         return_value=object()) as build,
+              mock.patch("app.pool_v5.build_system",
+                         return_value=SimpleNamespace(prognos=None)) as build,
               mock.patch("app.main.system_to_dict", return_value={})):
             response = self._call(
                 product="europatipset", row_model="hit", budget=256.0)

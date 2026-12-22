@@ -78,7 +78,14 @@ BUDGETS = (144.0, 256.0, 512.0, 1024.0)
 # på 256 / 5 000 / 20 000 kr. Generation 3 (`x3-*`, `ph5-v5-x3-*`,
 # `reducedmax-v3-x3-*`) pensioneras orörd som arkiv; `mathmax-v3-x3-*` är
 # oförändrad och fortsätter utan avbrott.
-CHAMPION_KEY = "x4-b256-medel"
+#
+# GENERATION 5 (`x5`, 2026-12-22, app/pool_v5.py, docs/poolmodell-x5.md):
+# kalibrerat kryss, prognos för slutstrecket, jackpot som hel toppott och inget
+# X-kvotat radval. Samtidigt städades testsystemen från femton till fem per
+# spel: grinden på 40 parade omgångar kunde aldrig skilja så många varianter åt
+# (det krävs 250 till 8 000 omgångar för 10 procentenheter). Måndagsrundan
+# (app/pool_mandag.py) bedömer dem i stället på lovat mot utfall.
+CHAMPION_KEY = "x5-b256"
 
 # STÄDNINGEN 2026-10-18 (beslut koordinatorn-2026-10-18-stada-poolvarianter,
 # val 0; underlag spel-ai-kompisens P2-granskning). Nycklarna fryses inte
@@ -112,6 +119,20 @@ RETIRED_2026_12_06 = (
     "ph5-v5-x3-b5000-favoritrad", "ph5-v5-x3-b5000-maxev",
     "reducedmax-v3-x3-b20000-ev50", "reducedmax-v3-x3-b20000-ev80",
 )
+# MODELLBYTET 2026-12-22: generation 4 och alla kvarvarande försöksserier.
+# `x4-b256-medel` fortsätter på Topptipset som jämförelse med den gamla
+# modellen och är bara pensionerad på 13-matchsspelen (`retired_for`), där
+# jackpoträttningen annars hade bytt räkneregel mitt i serien.
+RETIRED_2026_12_22 = (
+    "x4-b256-saker", "x4-b512-medel",
+    "payout-v2-b256-medel", "payout-v2-b512-medel",
+    "payout-v3-b256-medel", "payout-v3-b512-medel",
+    "ph5-v6-x4-b5000-medel", "ph5-v6-x4-b5000-byggarslump",
+    "ph5-v6-x4-b5000-favoritrad", "ph5-v6-x4-b5000-maxev",
+    "reducedmax-v4-x4-b20000-ev50", "reducedmax-v4-x4-b20000-ev80",
+    "mathmax-v3-x3-b39366-ev50", "mathmax-v3-x3-b39366-ev80",
+)
+X4_REFERENCE_KEY = "x4-b256-medel"
 RETIRED_KEYS = (
     "ev50-medel-vw50", "ev50-tuff-vw80", "ev256-medel-vw50",
     *(f"b{int(budget)}-{slug}" for budget in BUDGETS
@@ -119,17 +140,11 @@ RETIRED_KEYS = (
     *RETIRED_2026_10_18,
     *RETIRED_2026_12_04,
     *RETIRED_2026_12_06,
+    *RETIRED_2026_12_22,
 )
-# DOLDA men aktiva (samma beslut): fortsätter frysas, settlas och räknas i
-# sina grindar, men visas inte i UI:t (`hidden` i API-svaren). Prövas igen
-# vid n ≥ 40 parade omgångar. Synliga är bara standarderna per nivå
-# (`spelai.frysning.STANDARD_CONFIGS`). Att dölja är inte att pensionera.
-HIDDEN_KEYS = frozenset({
-    "x4-b256-saker",
-    "ph5-v6-x4-b5000-byggarslump", "ph5-v6-x4-b5000-favoritrad",
-    "ph5-v6-x4-b5000-maxev",
-    "reducedmax-v4-x4-b20000-ev80", "mathmax-v3-x3-b39366-ev80",
-})
+# Dolda men aktiva nycklar. Tomt sedan 2026-12-22: ett system som inte är värt
+# att visa är inte heller värt att frysa.
+HIDDEN_KEYS: frozenset[str] = frozenset()
 
 RETIRED_BENCHMARKS = tuple(
     {"key": f"b{int(budget)}-{slug}", "budget": budget,
@@ -163,11 +178,31 @@ BENCHMARKS_V4 = (
      "model_v3": True, "x_quota": True, "primary": False},
     {"key": "x4-b256-medel", "budget": 256.0, "strategy": "medel",
      "value_weight": 0.5, "draw_risk": True, "full_universe": True,
-     "model_v3": True, "x_quota": True, "primary": True},
+     "model_v3": True, "x_quota": True, "primary": False},
     {"key": "x4-b512-medel", "budget": 512.0, "strategy": "medel",
      "value_weight": 0.5, "draw_risk": True, "full_universe": True,
      "model_v3": True, "x_quota": True, "primary": False},
 )
+
+# GENERATION 5. `value_weight` 0,75 (k = 0,5) är standard och 0,5 (k = 1) är
+# kontrollen "säkrare rader". Samma radval på alla storlekar.
+def _x5(rows: int, *, suffix: str = "", value_weight: float = 0.75,
+        label: str, primary: bool = False) -> dict:
+    return {"key": f"x5-b{rows}{suffix}", "budget": float(rows),
+            "strategy": "medel", "value_weight": value_weight, "method": "x5",
+            "draw_risk": False, "primary": primary, "label": label}
+
+
+X5_BASE = (_x5(256, label="256 rader", primary=True), _x5(512, label="512 rader"))
+X5_CONFIGS_8 = (*X5_BASE,
+                _x5(256, suffix="-sakrare", value_weight=0.5, label="256 rader, säkrare"))
+X5_CONFIGS_13 = (*X5_BASE,
+                 _x5(5000, label="5 000 rader"),
+                 _x5(5000, suffix="-sakrare", value_weight=0.5, label="5 000 rader, säkrare"),
+                 _x5(20000, label="20 000 rader"),
+                 _x5(39366, label="39 366 rader"))
+X5_CONFIGS = (*X5_CONFIGS_8, *(c for c in X5_CONFIGS_13 if c not in X5_BASE))
+COMPACT_ROWS_FROM = 5000      # stora x5-system lagras i det kompakta radformatet
 
 # SANNOLIKHETSBAS-UTMANARE (förregistrerad 2026-09-02, docs/ph3-
 # sannolikhetsbas-v1-2026-09-02.md). Championen rankar EV på SvS-odds med
@@ -402,7 +437,8 @@ MATHMAX_FORWARD_CONFIGS = (
      "method": "matematiskt", "label": "EV högt",
      "research_family": "mathmax", "draw_risk": True, "model_v3": True},
 )
-# MATHMAX-V4, VÄNTAR PÅ GRANSKAREN (beslut forskaren-2026-12-10-mathmax-v3-
+# AVSKRIVEN 2026-12-22: startades aldrig, serien avslutades med x5.
+# MATHMAX-V4, VÄNTADE PÅ GRANSKAREN (beslut forskaren-2026-12-10-mathmax-v3-
 # dubblett, val 1; docs/ph3-mathmax-v4-forregistrering.md). I mathmax-v3 läser
 # byggaren aldrig värdevikten, så `-ev80` ger samma rows_hash som `-ev50` i
 # varje frysning och paret är ett test utan information. Ersättaren väljer
@@ -533,13 +569,16 @@ def benchmarks_for(product: str) -> tuple[dict, ...]:
     dyker en konfiguration upp i tabellen som varvet inte längre fryser.
     """
     if product in EIGHT_MATCH_PRODUCTS:
-        family = (*(b for b in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS)
+        family = (*X5_CONFIGS_8,
+                  *(b for b in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS)
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET),
                   *PROB_BASE_CHALLENGERS,
                   *(b for b in PAYOUT_V2_CHALLENGERS
                     if b["budget"] <= EIGHT_MATCH_MAX_BUDGET))
     else:
-        family = (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS,
+        family = (*X5_CONFIGS_13,
+                  *(b for b in BENCHMARKS_V4 if b["key"] != X4_REFERENCE_KEY),
+                  *BENCHMARKS_V3, *BENCHMARKS,
                   *(b for b in PAYOUT_V2_CHALLENGERS
                     if product not in PAYOUT_V2_STOPPED_PRODUCTS),
                   *PAYOUT_V3_CHALLENGERS)
@@ -548,8 +587,9 @@ def benchmarks_for(product: str) -> tuple[dict, ...]:
 
 def retired_for(product: str, key: str) -> bool:
     """Pensionerad för just den här produkten (globalt eller per produkt)."""
-    return key in RETIRED_KEYS or (
-        key in PAYOUT_V2_KEYS and product in PAYOUT_V2_STOPPED_PRODUCTS)
+    return (key in RETIRED_KEYS
+            or (key in PAYOUT_V2_KEYS and product in PAYOUT_V2_STOPPED_PRODUCTS)
+            or (key == X4_REFERENCE_KEY and product not in EIGHT_MATCH_PRODUCTS))
 
 
 def _active(configs: tuple[dict, ...]) -> tuple[dict, ...]:
@@ -752,6 +792,23 @@ def _freshness_note(sharp_stale: Optional[dict]) -> str:
             f"match{'er' if len(parts) != 1 else ''} ({', '.join(parts)}).")
 
 
+X5_HORIZON_MIN = {"h3": 180.0, "m20": 20.0, "6h": 360.0, "30m": 30.0}
+
+
+def build_x5_system(analysis: DrawAnalysis, bench: dict, horizon: str,
+                    plan: Optional[dict], jp: float,
+                    minutes: Optional[float] = None, prepared=None):
+    """x5:s system för en konfiguration. `minutes` = tid kvar till spelstopp
+    vid frysningen; utan den gäller horisontens nominella tid."""
+    from . import pool_v5
+    if prepared is None:
+        prepared = pool_v5.prepare(
+            analysis, X5_HORIZON_MIN.get(horizon, 0.0) if minutes is None else minutes)
+    return pool_v5.build_system(
+        prepared, bench["strategy"], bench["budget"], plan, jp,
+        row_price=analysis.row_price or 1.0, value_weight=bench["value_weight"])
+
+
 def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
                       plan: Optional[dict], jp: float
                       ) -> tuple[list, int, float, Optional[str]]:
@@ -764,6 +821,9 @@ def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,
     method = bench.get("method", "varderader")
     use_v3 = bool(bench.get("model_v3", False))
     use_x_quota = bool(bench.get("x_quota", False))
+    if method == "x5":
+        system = build_x5_system(analysis, bench, horizon, plan, jp)
+        return system.rows, system.num_rows, system.cost, system.note
     if method == "varderader":
         system = build_ev_system(
             analysis, bench["strategy"], bench["budget"],
@@ -865,7 +925,9 @@ def freeze_due(store: Storage, product: str, draw: Draw,
     if not due:
         return report
     plan = _prize_plan(product)
+    from . import pool_v5
     analysis: Optional[DrawAnalysis] = None
+    prepared = None
     for horizon, minutes, tol in due:
         configs = (*benchmarks_for(product),
                    *research_configs_for(product, draw.draw_number))
@@ -881,8 +943,22 @@ def freeze_due(store: Storage, product: str, draw: Draw,
                 if turnover_used > (analysis.turnover or 0.0):
                     analysis.turnover = turnover_used
                 jp = max(0.0, jackpot or 0.0)
-            rows, n_rows, cost, build_note = build_config_rows(
-                analysis, bench, horizon, plan, jp)
+            forecast = None
+            if bench.get("method") == "x5":
+                if prepared is None:
+                    minutes_left = (close - now).total_seconds() / 60.0
+                    prepared = pool_v5.prepare(analysis, minutes_left)
+                try:
+                    system = build_x5_system(
+                        analysis, bench, horizon, plan, jp, prepared=prepared)
+                except ValueError:
+                    continue   # omsättning saknas — nästa varv försöker igen
+                rows, n_rows, cost, build_note = (
+                    system.rows, system.num_rows, system.cost, system.note)
+                forecast = system.prognos
+            else:
+                rows, n_rows, cost, build_note = build_config_rows(
+                    analysis, bench, horizon, plan, jp)
             if not rows:
                 continue   # gick inte att bygga — nästa varv försöker igen
             if stale_note:
@@ -905,7 +981,9 @@ def freeze_due(store: Storage, product: str, draw: Draw,
             # deras hash och auditkontrakt inte ändras.
             rows_text = _encode_rows(
                 rows, compact=(bench.get("research_family")
-                               in LARGE_RESEARCH_FAMILIES))
+                               in LARGE_RESEARCH_FAMILIES
+                               or (forecast is not None
+                                   and n_rows >= COMPACT_ROWS_FROM)))
             covered = sum(
                 1 for match in analysis.matches
                 if any(match.outcomes[s].fair_prob is not None
@@ -926,6 +1004,17 @@ def freeze_due(store: Storage, product: str, draw: Draw,
                  events_order, rows_text,
                  hashlib.sha256(rows_text.encode()).hexdigest()[:16],
                  covered, turnover_used, basis, jp, jackpot_source, build_note))
+            if forecast is not None:
+                store.conn.execute(
+                    "INSERT OR IGNORE INTO pool_system_forecast (product, draw_number, "
+                    "horizon, config_key, model_version, frozen_at, minutes_left, p_full, "
+                    "typical_win_kr, expected_kr, cost_kr, model_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (product, draw.draw_number, horizon, bench["key"],
+                     forecast["model_version"], _iso(now), round(minutes_left, 1),
+                     forecast["p_full"], forecast["typical_win"],
+                     forecast["expected_return"], cost,
+                     pool_v5.model_json(analysis, prepared)))
             if not store._bulk:  # noqa: SLF001
                 store.conn.commit()
             report["frozen"] += 1
@@ -1110,7 +1199,8 @@ def _bench_params(key: str, stored: Optional[dict] = None) -> dict:
     ur nyckelsträngen. Det var just den tolkningen som gjorde `ev50-tuff-vw80`
     oläsbar.
     """
-    for bench in (*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS, *PROB_BASE_CHALLENGERS,
+    for bench in (*X5_CONFIGS, *BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS,
+                  *PROB_BASE_CHALLENGERS,
                   *PAYOUT_V2_CHALLENGERS, *PAYOUT_V3_CHALLENGERS):
         if bench["key"] == key:
             return {**bench, "retired": False, "research": False,
@@ -2011,7 +2101,7 @@ def summary(store: Storage) -> dict:
             "promotion_eligible": bench["promotion_eligible"],
             "method": bench["method"],
         })
-    return {"benchmarks": [dict(b) for b in _active((*BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS))],
+    return {"benchmarks": [dict(b) for b in _active((*X5_CONFIGS, *BENCHMARKS_V4, *BENCHMARKS_V3, *BENCHMARKS))],
             "research_configs": [dict(c) for c in PH5_FORWARD_CONFIGS],
             "champion_key": CHAMPION_KEY,
             "retired_keys": list(RETIRED_KEYS),
@@ -2147,12 +2237,19 @@ def research_live_overview(store: Storage, family: str, states_for) -> dict:
 # `unit` säger vad en OBEROENDE omgång räknas per: produkt (Stryk och Europa är
 # två serier som aldrig delar underlag) eller familj (Topptipset Dagens/Stryk/
 # Extra är ETT spel i all redovisning, `svenskaspel.family_of`).
+LAST_GENERATION = {"ph5": PH5_FORWARD_CONFIGS, "mathmax": MATHMAX_FORWARD_CONFIGS,
+                   "reducedmax": REDUCEDMAX_FORWARD_CONFIGS}
+X5_CLOSED_NOTE = "avslutad 2026-12-22, ersatt av modell x5 och måndagsrundan"
 RESEARCH_GATES: dict[str, dict] = {
+    # Alla tre avslutade 2026-12-22 när x5 ersatte generation 4.
     "ph5": {"doc": "docs/ph5-forward-2026-08-15.md", "min_paired_draws": 40,
+            "closed": True, "closed_note": X5_CLOSED_NOTE,
             "pair": "all_active", "unit": "product"},
     "mathmax": {"doc": "docs/maxtester-2026-08-29.md", "min_paired_draws": 40,
+                "closed": True, "closed_note": X5_CLOSED_NOTE,
                 "preliminary_from": 10, "pair": "all_active", "unit": "product"},
     "reducedmax": {"doc": "docs/maxtester-2026-08-29.md", "min_paired_draws": 40,
+                   "closed": True, "closed_note": X5_CLOSED_NOTE,
                    "preliminary_from": 10, "pair": "all_active", "unit": "product"},
     # Pensionerad 2026-10-18 (beslut koordinatorn-2026-10-18-stada-
     # poolvarianter) före avslutsgränsen 120; ingen sista avläsning görs.
@@ -2202,7 +2299,10 @@ def research_gate(store: Storage, family: str) -> dict:
     gate = RESEARCH_GATES[family]
     configs = (MAX40_RETIRED_CONFIGS if family == "max40"
                else RESEARCH_FAMILY_CONFIGS[family])
-    active = [c for c in configs if not _bench(c["key"])["retired"]] or list(configs)
+    # En avslutad serie läses av på sin SISTA generation; äldre armar delar
+    # aldrig omgång med den och skulle göra varje par ofullständigt.
+    active = ([c for c in configs if not _bench(c["key"])["retired"]]
+              or list(LAST_GENERATION.get(family, configs)))
     keys = tuple(c["key"] for c in active)
     labels = {c["key"]: c.get("label") or c.get("method") or c["key"] for c in active}
     per_arm = bool(gate.get("per_arm"))

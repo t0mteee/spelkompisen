@@ -8,6 +8,21 @@ förbjudet. Automatisk upptäckt av kända felmönster: `cli.py modeldata`
 
 ---
 
+## 2026-12-22 — Ny tabell `pool_system_forecast` (poolmodell x5)
+
+**Bakgrund.** Från x5 sparas modellens löfte (chans till full pott, typisk vinst och
+väntat tillbaka) bredvid varje fryst testsystem, så att löfte och utfall kan jämföras i
+måndagsrundan. Tabellen är ny och additiv: `CREATE TABLE IF NOT EXISTS` i
+`app/storage.py`. Inga befintliga tabeller eller rader ändrades.
+
+**Utfall.** Tabellen skapades av pool-ticken när den öppnade databasen med den nya
+koden, alltså före backupen. Den var tom när backupen togs, så kopian innehåller all
+äldre data oförändrad. **Backup** (backup-API):
+`backend/data/backups/stryktips-2026-12-22T011903Z-fore-pool-x5.db`.
+`PRAGMA quick_check` på kopian: **ok**.
+
+---
+
 ## 2026-11-27 — Livespel 275 rättat på resultat ur öppna källor (körd 2026-11-27T01:08:24Z)
 
 **Bakgrund.** Beslut driften-2026-11-27-livespel-275-saknar-resultat, val 1 ("Rätta spel

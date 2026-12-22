@@ -36,7 +36,7 @@ class PoolTestsCatalogTests(unittest.TestCase):
             self.assertTrue(test["purpose"] and test["doc"])
         by_id = {t["id"]: t for t in payload["tests"]}
         self.assertEqual("avslutad", by_id["max40"]["status"])
-        self.assertEqual("samlar", by_id["ph5"]["status"])
+        self.assertEqual("avslutad", by_id["ph5"]["status"])
         self.assertEqual("ph5-v6", by_id["ph5"]["version"])
         self.assertEqual("pit-total-v1", by_id["total"]["version"])
         self.assertEqual(0, by_id["ph5"]["open_coupons"])
@@ -55,7 +55,7 @@ class PoolTestsCatalogTests(unittest.TestCase):
         cell = next(c for c in by_id["ph5"]["cells"] if c["namn"] == "stryktipset 180 min")
         self.assertEqual({"spar", "namn", "status", "n", "krav", "dagar", "dagar_krav", "ci", "anm"},
                          set(cell))
-        self.assertEqual((1, 40, "samlar"), (cell["n"], cell["krav"], cell["status"]))
+        self.assertEqual((1, 40, "avslutad"), (cell["n"], cell["krav"], cell["status"]))
         self.assertEqual({"n": 1, "krav": 40, "namn": "stryktipset 180 min"}, by_id["ph5"]["progress"])
 
     def test_rubrikstatus_ar_cellen_som_kommit_langst(self):

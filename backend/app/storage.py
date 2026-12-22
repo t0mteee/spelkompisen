@@ -611,6 +611,25 @@ CREATE TABLE IF NOT EXISTS pool_system_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_pool_system_open
     ON pool_system_ledger (settled_at, product, draw_number);
+-- LÖFTET bakom varje x5-frysning (2026-12-22): vad modellen väntade sig när
+-- systemet frystes, så att måndagsrundan kan jämföra lovat med utfall.
+-- `model_json` = per match [sannolikhet, streck nu, väntat slutstreck].
+-- Append-once med samma nyckel som pool_system_ledger.
+CREATE TABLE IF NOT EXISTS pool_system_forecast (
+    product         TEXT NOT NULL,
+    draw_number     INTEGER NOT NULL,
+    horizon         TEXT NOT NULL,
+    config_key      TEXT NOT NULL,
+    model_version   TEXT NOT NULL,
+    frozen_at       TEXT NOT NULL,
+    minutes_left    REAL NOT NULL,
+    p_full          REAL,
+    typical_win_kr  REAL,
+    expected_kr     REAL,
+    cost_kr         REAL NOT NULL,
+    model_json      TEXT NOT NULL,
+    PRIMARY KEY (product, draw_number, horizon, config_key)
+);
 
 -- VERKLIGT SPELADE KUPONGER (2026-07-25). Skild från pool_system_ledger med
 -- avsikt: ledgern innehåller KONTRAFAKTISKA benchmarksystem som aldrig lämnades

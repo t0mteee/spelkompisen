@@ -49,6 +49,9 @@ class OutcomeAnalysis:
     streck_move: Optional[int]        # streck senaste - första snapshot (folkets svängning)
     steam_pp: Optional[float]         # devigat sannolikhetsskift (procentenheter, 24h-fönster)
     tags: list[str]
+    # Poolmodell x5 (pool_v5.annotate): kalibrerad sannolikhet och väntat slutstreck (%).
+    prob_pool: Optional[float] = None
+    streck_final: Optional[float] = None
 
 
 @dataclass
