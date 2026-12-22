@@ -247,7 +247,8 @@ def simulate_pool_portfolio(analysis, rows: list[list[str]], plan: dict,
     if any(correct < 0 or correct > n_matches for correct in pools):
         raise ValueError("Vinstplanens nivåer passar inte kupongens antal matcher.")
     top_tier = max(pools)
-    pools[top_tier] += jackpot
+    # Jackpotbeloppet är hela toppotten, inte ett tillägg (builder._prize_pools).
+    pools[top_tier] = max(pools[top_tier], jackpot)
     field_rows = turnover / row_price
     cost = len(rows) * row_price
 

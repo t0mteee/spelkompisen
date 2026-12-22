@@ -1929,7 +1929,8 @@ def payout_forecast(product: str, plan: dict, states: list[dict],
     field = turnover / row_price if row_price and row_price > 0 else turnover
     pools = {int(level): turnover * plan["ratio"] * split
              for level, split in plan["splits"].items()}
-    pools[max(pools)] += max(0.0, float(jackpot or 0.0))
+    top = max(pools)     # jackpotbeloppet är hela toppotten (builder._prize_pools)
+    pools[top] = max(pools[top], float(jackpot or 0.0))
     min_payout = MIN_PAYOUT_KR.get(product)
     levels = {}
     for level, pool in sorted(pools.items(), reverse=True):

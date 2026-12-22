@@ -108,6 +108,7 @@ class System:
     color_bounds: Optional[dict] = None   # {blo,bhi,glo,ghi,nb_max,ng_max} vid färgreducering
     jackpot: float = 0.0                  # jackpot som faktiskt styrde EV-radvalet
     portfolio_mc: Optional[dict] = None   # WP6: portföljrisk vid förväntad slutomsättning
+    prognos: Optional[dict] = None        # pool_v5.system_forecast: chans, typisk vinst, väntat tillbaka
 
 
 # ---------- val av tecken per match ----------
@@ -1070,11 +1071,16 @@ TOPPTIPS_PRODUCTS = frozenset(
 
 
 def _prize_pools(turnover: float, plan: dict, jackpot: float = 0.0) -> dict[int, float]:
-    """Vinstplanens potter; jackpot/rullpott tillhör endast toppnivån."""
+    """Vinstplanens potter i kronor per nivå.
+
+    Svenska Spels `jackpotAmount` är HELA toppotten, inte ett tillägg. Uppmätt
+    2026-12-22 på 36 av 36 avgjorda jackpotomgångar: max(ordinarie, jackpot)
+    träffar inom 7 % i snitt, summan låg 51 % för högt (+19 till +73 %)."""
     pools = {c: turnover * plan["ratio"] * share
              for c, share in plan["splits"].items()}
     if pools:
-        pools[max(pools)] += max(0.0, jackpot)
+        top = max(pools)
+        pools[top] = max(pools[top], jackpot or 0.0)
     return pools
 
 
@@ -1780,8 +1786,7 @@ def _ev_system_from_rows(analysis: DrawAnalysis, strategy: str, budget: float,
                  if jackpot > 0 else "").replace(",", " ")
               + complement_note + risk_note + v3_note),
         note=f"Förv. utdelning ≈ {ev_sum:.0f} kr mot {cost:.0f} kr insats "
-             f"(EV {ev_sum - cost:+.0f} kr) vid {ranked.turnover:,.0f} kr omsättning "
-             f"och nuvarande streck.".replace(",", " "),
+             f"(EV {ev_sum - cost:+.0f} kr) vid {ranked.turnover:,.0f} kr omsättning.".replace(",", " "),
         jackpot=max(0.0, jackpot),
     )
 

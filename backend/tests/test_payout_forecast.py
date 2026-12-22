@@ -44,7 +44,7 @@ class PayoutForecastTests(unittest.TestCase):
         top = out["levels"][13]
         expected = 10_000 * (0.9 ** 13) * kappa_for("stryktipset", 13)
         self.assertAlmostEqual(round(expected, 1), top["expected_winners"])
-        self.assertEqual(round(10_000 * 0.65 * 0.40 + 5_000), top["pot_kr"])
+        self.assertEqual(5_000, top["pot_kr"])     # hela toppotten, inte 2 600 + 5 000
         # Ingen nivå betalar mer än sin pott: förväntade vinnare golvas vid 1.
         few = pool_played.payout_forecast("stryktipset", plan, states, turnover=2, jackpot=5_000)
         self.assertLess(few["levels"][13]["expected_winners"], 1.0)

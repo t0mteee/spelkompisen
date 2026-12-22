@@ -262,11 +262,13 @@ class PrizePoolTests(unittest.TestCase):
                 product="topptipset")
             self.assertAlmostEqual(expected, optimized_ev, places=12)
 
-    def test_jackpot_is_added_only_to_top_tier(self) -> None:
+    def test_jackpot_is_the_whole_top_pool_never_an_addition(self) -> None:
         plan = {"ratio": 0.65, "splits": {13: 0.40, 12: 0.15, 11: 0.12}}
-        pools = _prize_pools(1_000_000, plan, jackpot=250_000)
+        # Ordinarie toppott är 260 000 kr. En mindre jackpot ändrar ingenting.
+        self.assertEqual(260_000, _prize_pools(1_000_000, plan, jackpot=250_000)[13])
+        pools = _prize_pools(1_000_000, plan, jackpot=900_000)
 
-        self.assertEqual(510_000, pools[13])
+        self.assertEqual(900_000, pools[13])
         self.assertEqual(97_500, pools[12])
         self.assertEqual(78_000, pools[11])
 
