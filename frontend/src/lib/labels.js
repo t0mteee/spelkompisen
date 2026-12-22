@@ -3,6 +3,10 @@
 import { FAMILY } from './families.js'
 import { fmtClose } from './format.js'
 
+// spel-ai-kompisen är pausad sedan 2026-12-22 (backend `app.spelai.AKTIV`).
+// Falskt döljer Beslut-fliken, inkorgen och länken till agentens app.
+export const AGENT_ACTIVE = false
+
 export const POOL_GAMES = [
   { id: 'topptipset', label: 'Topptipset' },
   { id: 'stryktipset', label: 'Stryktipset' },
@@ -129,8 +133,8 @@ export const PH5_METHOD_LABEL = {
 }
 export const FORWARD_TEST = {
   ph5: {
-    endpoint: '/api/pool/ph5', rowLabel: '5 000', title: '5 000-kronorstestet',
-    loading: 'Hämtar 5 000-kronorstestet…', filterLabel: 'Metod',
+    endpoint: '/api/pool/ph5', rowLabel: '5 000', title: '5 000-kronorstestet · avslutat 2026-12-22',
+    loading: 'Hämtar 5 000-kronorstestet…', filterLabel: 'Metod', archived: true,
   },
   max40: {
     endpoint: '/api/pool/max40', rowLabel: '40 000',
@@ -140,15 +144,15 @@ export const FORWARD_TEST = {
   },
   mathmax: {
     endpoint: '/api/pool/mathmax', rowLabel: '39 366',
-    title: 'Matematiskt max · 39 366 rader',
+    title: 'Matematiskt max · avslutat 2026-12-22',
     loading: 'Hämtar matematiskt maxtest…', filterLabel: 'Arm',
-    paired: true,
+    paired: true, archived: true,
   },
   reducedmax: {
     endpoint: '/api/pool/reducedmax', rowLabel: '20 000',
-    title: 'Reducerat max · 20 000 rader',
+    title: 'Reducerat max · avslutat 2026-12-22',
     loading: 'Hämtar reducerat maxtest…', filterLabel: 'Arm',
-    paired: true,
+    paired: true, archived: true,
   },
   poolopt: {
     endpoint: '/api/pool/poolopt', rowLabel: '256',

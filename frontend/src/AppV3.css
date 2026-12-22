@@ -2060,3 +2060,41 @@
 }
 .wb-tip-tag.good { background: rgba(52, 224, 161, 0.14); color: #5ef5be; }
 .wb-tip-tag.bad { background: rgba(242, 107, 107, 0.14); color: #ff9c9c; }
+
+/* ---------- Spelrådet och de tre siffrorna (2026-12-22) ---------- */
+.playrec.wait { color: var(--muted); }
+.v3stoprad { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.spelrad {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 12px;
+  padding: 10px 13px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel); font-size: 13px; line-height: 1.45;
+}
+.spelrad b { font-size: 15px; }
+.spelrad span { flex: 1 1 320px; min-width: 0; }
+.spelrad.go b { color: #3ddc84; }
+.spelrad.thin b { color: #eab308; }
+.spelrad.skip b { color: #f87171; }
+.promise { border-top: 1px solid #2b3f52; padding-top: 10px; }
+.promise-grid { display: grid; gap: 8px 14px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.promise-grid > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.promise-grid span, .promise-grid small, .promise p { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.promise-grid b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.promise p { margin: 8px 0 0; }
+
+.v3poolkpi .playrec { margin-left: 8px; }
+
+/* ---------- Måndagsrundan ---------- */
+.mandag { display: grid; gap: 12px; }
+.mandag-text { max-width: 72ch; font-size: 14px; line-height: 1.55; }
+.mandag-text h4 { margin: 14px 0 4px; font-size: 14px; }
+.mandag-text h4:first-child { margin-top: 0; }
+.mandag-text p { margin: 0 0 8px; }
+.mandag-text ul, .mandag-text ol { margin: 0 0 8px; padding-left: 20px; }
+.mandag-text li { margin-bottom: 5px; }
+.mandag-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 13px; line-height: 1.45; }
+.mandag-findings li { display: flex; gap: 9px; }
+.mandag-findings b { font-weight: 600; }
+.mandag-mark { flex: 0 0 16px; text-align: center; font-weight: 700; color: var(--muted); }
+.mandag-findings .ok .mandag-mark { color: #3ddc84; }
+.mandag-findings .justera .mandag-mark { color: #eab308; }
+.v3foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 18px; }

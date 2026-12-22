@@ -6,7 +6,7 @@
 // - värdefaktor per tecken (1.10+ / 0.95–1.09 / 0.85–0.94 / < 0.85) samt
 //   topplistor för största favoriter, bäst och sämst streckvärde.
 
-import { folkProb, kappaFor } from './poolEv.js'
+import { folkProb, kappaFor, tierPool } from './poolEv.js'
 
 export const SIGNS = ['1', 'X', '2']
 
@@ -51,6 +51,7 @@ export function bucketsFor(nMatches) {
 
 export function outcomeProb(outcome, nMatches = 13) {
   if (!outcome) return 0
+  if (outcome.prob_pool != null) return outcome.prob_pool   // poolmodell x5
   if (nMatches > 8 && outcome.sharp_prob != null && outcome.sharp_prob > 0) {
     return outcome.sharp_prob
   }
@@ -60,7 +61,7 @@ export function outcomeProb(outcome, nMatches = 13) {
 export function signValueFactor(outcome, nMatches = 13) {
   if (!outcome) return null
   const p = outcomeProb(outcome, nMatches)
-  const streck = outcome.streck
+  const streck = outcome.streck_final ?? outcome.streck
   if (p <= 0 || streck == null || streck <= 0) return null
   return p / (streck / 100)
 }
@@ -68,7 +69,7 @@ export function signValueFactor(outcome, nMatches = 13) {
 export function signEdgePp(outcome, nMatches = 13) {
   if (!outcome) return null
   const p = outcomeProb(outcome, nMatches)
-  const streck = outcome.streck
+  const streck = outcome.streck_final ?? outcome.streck
   if (p <= 0 || streck == null) return null
   return p * 100 - streck
 }
@@ -127,7 +128,7 @@ export function evaluateWorkbenchRows(matches, rows, payouts, jackpot = null) {
   const jp = jackpot != null ? jackpot : (payouts?.jackpot || 0)
   const topTier = (payouts?.tiers || []).find((t) => t.correct === n)
   const topPool = topTier && turnover > 0
-    ? turnover * ratio * (topTier.share || 0) + jp
+    ? tierPool(turnover * ratio * (topTier.share || 0), true, jp)
     : 0
   const kappaTop = kappaFor(payouts?.product, n)
   const hasPayoutModel = topPool > 0 && field > 0

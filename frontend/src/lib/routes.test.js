@@ -32,7 +32,7 @@ test('tester: katalog, ett test och exakt testkupong', () => {
 test('facit, oddset-fokus och tur och retur', () => {
   assert.deepEqual(parseRoute('#/facit/topptipset'), { view: 'historik', tab: 'facit', product: 'topptipset' })
   assert.deepEqual(parseRoute('#/oddset/varde'), { view: 'oddset', focus: 'varde' })
-  for (const hash of ['#/kuponger', '#/kuponger/3', '#/tester', '#/tester/mathmax', '#/facit', '#/facit/stryktipset', '#/pool', '#/oddset', '#/oddset/radar', '#/labb']) {
+  for (const hash of ['#/kuponger', '#/kuponger/3', '#/tester', '#/tester/mathmax', '#/facit', '#/facit/stryktipset', '#/mandag', '#/pool', '#/oddset', '#/oddset/radar', '#/labb']) {
     assert.equal(formatRoute(parseRoute(hash)), hash)
   }
   assert.ok(sameRoute(parseRoute('#/historik'), { view: 'historik', tab: 'kuponger' }))

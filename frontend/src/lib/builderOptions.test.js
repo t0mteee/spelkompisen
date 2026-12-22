@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BUILDER_VALUE_WEIGHT, visibleSystemTypes, restoredSysType } from './builderOptions.js'
+import { valueWeightFor, visibleSystemTypes, restoredSysType } from './builderOptions.js'
 
 const TYPES = [
   { id: 'ev' }, { id: 'farg', hidden: true }, { id: 'math' }, { id: 'red' },
@@ -19,6 +19,8 @@ test('ett sparat dolt eller okänt val börjar om på Värderader', () => {
   assert.equal(restoredSysType('math', TYPES), 'math')
 })
 
-test('värdevikten är låst på 50 %', () => {
-  assert.equal(BUILDER_VALUE_WEIGHT, 50)
+test('strategin styr värdevikten, Standard när valet är okänt', () => {
+  assert.equal(valueWeightFor('medel'), 75)
+  assert.equal(valueWeightFor('säker'), 50)
+  assert.equal(valueWeightFor('tuff'), 75)
 })

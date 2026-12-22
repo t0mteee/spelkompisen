@@ -1,0 +1,44 @@
+// Spelrådet (/api/pool/rad) och de tre siffrorna för ett kupongförslag.
+// Ren logik utan React. Nivåerna sätts i backend/app/pool_rad.py.
+import { kr } from './format.js'
+
+export const RAD_TONE = { spela: 'go', litet: 'thin', avsta: 'skip', vanta: 'wait', saknas: 'wait' }
+
+export const pct1 = (p) => {
+  const v = 100 * (p || 0)
+  return `${(v >= 10 ? v.toFixed(0) : v.toFixed(1)).replace('.', ',')} %`
+}
+
+// Chansen som "ungefär 4 av 10 omgångar" eller "ungefär var 75:e omgång".
+export function oneIn(p) {
+  if (!(p > 0)) return null
+  if (p >= 0.15) return `ungefär ${Math.round(p * 10)} av 10 omgångar`
+  const n = 1 / p
+  const shown = n < 20 ? Math.round(n) : n < 100 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10
+  return `ungefär var ${shown.toLocaleString('sv-SE')}:e omgång`
+}
+
+const range = ([a, b]) => (a === b ? `${a}` : `${Math.min(a, b)}–${Math.max(a, b)}`)
+
+// { chance, win, past } i klartext, eller null utan prognos.
+export function promiseNumbers(prognos, history, nMatches) {
+  if (!prognos || prognos.p_full == null) return null
+  const omg = (history?.rounds || []).reduce((s, n) => s + n, 0).toLocaleString('sv-SE')
+  return {
+    chance: { value: pct1(prognos.p_full), note: oneIn(prognos.p_full), label: `chans till ${nMatches} rätt` },
+    win: {
+      value: prognos.typical_win ? kr(prognos.typical_win) : '–',
+      note: prognos.low_win && prognos.high_win
+        ? `oftast ${kr(prognos.low_win)} till ${kr(prognos.high_win)}` : null,
+      label: 'typisk vinst då',
+    },
+    past: history ? {
+      // Utan de tre bästa omgångarna: enstaka storvinster avgör annars snittet.
+      value: `${range(history.utan_topp3)} kr`,
+      note: `per 100 kr på ${omg} gamla omgångar, utan de tre bästa (med dem ${range(history.per_100)})`,
+      label: 'liknande system har gett',
+    } : null,
+    expected: prognos.per_100 != null
+      ? `Modellen väntar sig ${Math.round(prognos.per_100)} kr tillbaka per 100 kr den här omgången.` : null,
+  }
+}

@@ -115,34 +115,18 @@ export function SystemfacitCard({ product = 'alla', initialOpen = null, onOpenSy
             <span className="v3hint">champion: {systems.champion_key}</span>)}
         </div>
         <span className="v3hint">
-          Det här är automatiskt sparade förslag, inte inlämnade spel. Före
-          varje spelstopp fryser varvet vad radbyggaren föreslår — vid
-          180 min och vid 20 min — och rättar sedan raderna mot riktigt utfall.
-          <b> Championen är appens egen standardinställning</b>; övriga är
-          utmanare. Ingen inställning byts förrän en utmanare slår championen på
-          data som samlats EFTER att den registrerades, med minst{' '}
-          {systems?.champion_report?.gate_min_draws ?? 40} omgångar och
-          FDR-korrigering över hela utmanarfamiljen. Utdelningen är en
-          kontrafaktisk uppskattning: den publicerade nivån späds med våra egna
-          vinnande rader.
-          {' '}Topptipset Dagens, Stryk och Extra räknas som ETT spel: de kör
-          samma benchmarkfamilj på samma spelform, så deras omgångar hör till
-          samma jämförelse. Pareringen sker på produkt OCH omgång, så de tre
-          nummerserierna kan inte blandas ihop.
-          {' '}Sedan 2026-10-18 visas bara standarderna: championen 256 kr medel
-          och 512 kr medel. 256 kr säker mäts vidare utan att visas; tuff, 144
-          och 1 024 kr, 512 kr säker och Pinnacle-basen är pensionerade och
-          ligger kvar under pensionerade testkonfigurationer.
+          Automatiskt sparade förslag, inga riktiga insatser. Systemen sparas 180 och
+          20 minuter före spelstopp och rättas sedan mot utfallet. Utdelningen är räknad
+          som om våra rader hade varit med och delat potten. Topptipsets tre varianter
+          räknas som ett spel. Sedan 22 december 2026 gäller poolmodell x5; äldre system
+          ligger kvar bland de pensionerade. Vilket system som tjänat mest säger lite på
+          några hundra omgångar. <b>Måndagsrundan</b> jämför i stället med vad modellen lovade.
         </span>
 
         {!champRows.length && (
           <div className="v3note">
-            <b>Champion mot utmanare startar om.</b> Matrisen byttes 2026-08-05
-            till fyra insatser (144/256/512/1024 kr) × tre riskprofiler, med
-            256 kr medel som champion — samma inställning som appens byggare
-            använder. Jämförelsen fylls på från nästa frysning. Historiken
-            nedan tillhör den gamla matrisen och är jämförbar bara med sig
-            själv.
+            <b>Jämförelsen startar om med poolmodell x5.</b> Den fylls på från nästa
+            sparade omgång.
           </div>
         )}
         {champRows.length > 0 && (
@@ -206,15 +190,6 @@ export function SystemfacitCard({ product = 'alla', initialOpen = null, onOpenSy
               Sammanlagt visar uträkningen antal tester med facit × kostnad per
               test. Resultaten får inte summeras mellan raderna.
             </div>
-            {activeGroupBase.some((g) => g.research) && (
-              <div className="v3note">
-                <b>🧪 PH5-forward är ett riktigt men simulerat framtidstest.</b>{' '}
-                Raderna frystes före spelstopp och rättas automatiskt, men inga
-                pengar spelades. Researchrader kan inte byta champion eller
-                ändra dina vanliga systemförslag.
-              </div>
-            )}
-
             <div className="v3groupfilters" aria-label="Filtrera testkonfigurationer">
               <label><span>Spel</span>
                 <select value={groupFilter.product}
@@ -290,8 +265,7 @@ export function SystemfacitCard({ product = 'alla', initialOpen = null, onOpenSy
               <span className="v3hint">({retiredGroups.length === retiredGroupBase.length
                 ? `${retiredGroups.length} grupper`
                 : `${retiredGroups.length} av ${retiredGroupBase.length} grupper`})</span></h4>
-            <span className="v3hint">Äldre matris, mätt före 2026-08-05 och
-              jämförbar bara med sig själv.</span>
+            <span className="v3hint">Äldre modeller, jämförbara bara med sig själva.</span>
             {retiredGroups.length > 0
               ? <SystemGroupsTable id="hist-systemgroups-retired-v2"
                   groups={retiredGroups} onOpenLatest={showLatestGroupTest} />

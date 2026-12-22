@@ -7,13 +7,12 @@ import '../App.css'
 import { timeAgo, bookChangedTitle } from '../lib/format.js'
 import { InfoDot, useStoredBool, LoadingState, EmptyState, ErrorState } from '../components/ui.jsx'
 import { SortableTable } from '../components/SortableTable.jsx'
+import { MAX_VALUE_ODDS, anchorName, bestValue, isPlayableValue } from '../lib/oddsetValue.js'
 import { summarizeSourceHealth } from '../sourceHealth.js'
 
 /* Värderingens ankare per marknad (anchor-v1, 2026-11-06): varje värdepost bär
    `anchor` från backenden. Smarkets ankrar 1X2, SBOBET handikapp; Ö/U och hörnor
    har inget ankare sedan Pinnacle stängde Sverige. */
-const ANCHOR_NAME = { pinnacle: 'Pinnacle', smarkets: 'Smarkets', sbobet: 'SBOBET' }
-const anchorName = (v) => ANCHOR_NAME[v?.anchor] || 'Pinnacle'
 const STEAM_ANCHOR = 'smarkets'
 const LINE_ANCHOR = 'sbobet'
 
@@ -94,8 +93,8 @@ export function OddsetLegend() {
       {open && (
         <div className="legend">
           <div><b>Raderna i varje oddscell</b> — <b>stort odds</b> = Svenska Spels primärrad ·
-            <b> P</b> = Pinnacle, världens skarpaste bok = vår referens för
-            "sant" pris (<b>P~</b> = härlett ur handikapp när 1X2 inte öppnats) ·
+            <b> P</b> = Pinnacle, som spärrar Sverige sedan november 2026 och därför
+            sällan visas (Smarkets och SBOBET är referensen i stället) ·
             <b> E</b> = Expekt ·
             <b> Sm</b>/<b>SBO</b>/<b>BFX</b>/<b>BIA</b>/<b>365</b> = referenspriser från Smarkets,
             SBOBET, Betfair Exchange, BetInAsia och bet365 (de tre sista via Betexplorer; Ö/U för
@@ -104,17 +103,16 @@ export function OddsetLegend() {
             <b> M</b> = vår egen modell (amber, se nedan). Slå på <b>+ Fler odds</b>
             för att visa de spelbara sidoböckerna.</div>
           <div><b>Värde</b> = när en spelbar bok betalar MER än det sharpa priset.
-            Vi räknar bort ankarets marginal (power-devig) — Smarkets för 1X2, SBOBET för handikapp sedan Pinnacle stängde Sverige 2026-11-05 och får en "fair" sannolikhet;
+            Vi räknar bort ankarets marginal (power-devig) (Smarkets för 1X2, SBOBET för handikapp) och får en "fair" sannolikhet;
             edge = fair sannolikhet × bokens odds − 1.
             {' '}<span className="epill">+5%</span> = grön pill = <b>sharp-ankrat värde ≥2 %</b> —
             den starkaste signalen härinne, loggas i facitet. Samlas även i 💰-listan.
             {' '}<b>Men edge väger olika:</b> korten sorteras och nivåsätts på
             <b> kvalitet = edge/(odds−1)</b> (Kelly-andelen) — samma edge är mycket
-            skörare på odds 15 än på 1.5 (ett halvt procentenhets fel i fair blåser
-            upp högoddsar-edges). Högoddsare kräver därför mycket större edge för
-            samma nivå, och notiser triggar på kvalitet, inte rå edge.</div>
+            skörare på odds 15 än på 1.5. <b>Odds över 4,00 visas inte som värde</b>:
+            där har flaggorna inte gett något mot stängningspriset. De mäts ändå vidare.</div>
           <div><b>kvar +5%</b> på en bokrad betyder mer än att priset bara är gammalt:
-            samma bokpris har återbekräftats efter Pinnacles senaste prisändring.
+            samma bokpris har återbekräftats efter marknadens senaste prisändring.
             Överstrukna eller för gamla priser visas som historisk information men
             räknas aldrig som värde, facit eller notis.</div>
           <div><b>AH / Ö/U / Hörnor</b> visas som <i>linje · odds/odds</i> (t.ex. −0.5 · 1.79/1.89 =
@@ -159,28 +157,8 @@ export function OddsetLegend() {
   )
 }
 
-// ---------- Delad värdenivå-logik (💰-korten + Rek-kolumnen) ----------
-// Rek-cellen är ren VISNING av värdemotorns output — samma urval och samma
-// nivåtrösklar som 💰-korten. Båda ytorna (och v3-dashboardens värdekort)
-// MÅSTE läsa dessa helpers, aldrig egna kopior, så att de inte kan glida isär.
-// Urval: bästa selektionen per match = högst kvalitet q = edge/(odds−1),
-// bakom spelgrinden edge ≥ 2 % och q ≥ 0,75 % (högoddsar-edges är för sköra).
-// ---------- Delad värdenivå-logik (💰-korten + Rek-kolumnen) ----------
-// Rek-cellen är ren VISNING av värdemotorns output — samma urval och samma
-// nivåtrösklar som 💰-korten. Båda ytorna (och v3-dashboardens värdekort)
-// MÅSTE läsa dessa helpers, aldrig egna kopior, så att de inte kan glida isär.
-// Urval: bästa selektionen per match = högst kvalitet q = edge/(odds−1),
-// bakom spelgrinden edge ≥ 2 % och q ≥ 0,75 % (högoddsar-edges är för sköra).
-export function oddsetBestValue(m) {
-  let best = null
-  for (const [mk, per] of Object.entries(m.value || {})) {
-    for (const [sg, v] of Object.entries(per)) {
-      if (v.edge < 0.02 || (v.q ?? 0) < 0.0075) continue
-      if (!best || (v.q ?? 0) > (best.v.q ?? 0)) best = { mk, sg, v }
-    }
-  }
-  return best
-}
+// Urvalet och spelgrinden ligger i lib/oddsetValue.js: 💰-korten, Rek-kolumnen
+// och Idag läser alla samma helper.
 /* Böcker man faktiskt kan lägga ett spel hos. Skild från ANKARE (Pinnacle,
    Smarkets), som är prisreferens. Se ANKARE ≠ BOK i CLAUDE.md — men skälet
    att Pinnacle inte står här är MÄTT, inte principiellt: på matcher där ingen
@@ -672,7 +650,7 @@ export function OddsetView({ focus = null } = {}) {
   // Kräver även kvalitet (edge/(odds−1)) — högoddsar-edges under kvalitetsgolvet
   // visas inte som pills (för sköra), men loggas ändå i facitet.
   const edgePill = (v, prefix = '') => {
-    if (!v || v.edge < 0.02 || (v.q ?? 0) < 0.0075) return null
+    if (!isPlayableValue(v)) return null
     return (
       <span className="epill"
         title={`Devigad ${anchorName(v)}: ${(v.fair * 100).toFixed(1)}% (fair odds ${(1 / v.fair).toFixed(2)})\nBoken betalar ${v.odds.toFixed(2)} → ${(v.edge * 100).toFixed(1)}% övervärde\nKvalitet (Kelly-andel): ${((v.q ?? 0) * 100).toFixed(1)}% — samma edge är skörare ju högre odds${v.derived ? '\n(P~ = härlett ur handikapp — ta med en nypa salt)' : ''}`}>
@@ -827,7 +805,7 @@ export function OddsetView({ focus = null } = {}) {
           const bv = v1?.book === bk ? v1 : v2?.book === bk ? v2 : null
           return (
             <div className={quoteClass('p bookquote', bo)}
-              key={bk} title={`${label} · ${MARKET_LABEL[market]}${bv?.held_after_sharp ? '\nPriset är färskt och återbekräftat efter Pinnacles senaste prisändring.' : ''}`}>
+              key={bk} title={`${label} · ${MARKET_LABEL[market]}${bv?.held_after_sharp ? '\nPriset är färskt och återbekräftat efter marknadens senaste prisändring.' : ''}`}>
               {tag} {fmtL(bo.line)} · {bo[k1].toFixed(2)}{arrowAtLine(mvB1, bo.line)}
               {' '}/ {bo[k2].toFixed(2)}{arrowAtLine(mvB2, bo.line)}
               {shiftBadge(mvB1, label)}
@@ -861,18 +839,18 @@ export function OddsetView({ focus = null } = {}) {
   const FLAG_MARKET = { m1x2: '1x2', mah: 'ah', mou: 'ou', mcor: 'cor' }
 
   // Rek-kolumnen: ren VISNING av värdemotorns bästa selektion per match via
-  // de delade helprarna oddsetBestValue/oddsetValueTier (exakt 💰-kortens
+  // de delade helprarna bestValue/oddsetValueTier (exakt 💰-kortens
   // urval och nivåer — ingen egen urvalslogik, ingen loggning).
   // Träningsmatcher och forskningsligor är utanför rek-scopet: cellen lämnas
   // helt tom (inte ens "avstå").
   const rekCell = (m) => {
     if (m.league === 'friendlies' || m.research) return <td className="rek" />
-    const best = oddsetBestValue(m)
+    const best = bestValue(m)
     if (!best) {
       return (
         <td className="rek">
           <span className="rekpill none"
-            title={'Ingen selektion i matchen når spelgrinden just nu (sharp-ankrad edge ≥ 2 % och kvalitet ≥ 0,75 %) — rekommendationen är att avstå matchen.'}>
+            title={'Ingen selektion i matchen når spelgrinden just nu (minst 2 % över marknaden, kvalitet minst 0,75 % och odds högst 4,00) — rekommendationen är att avstå matchen.'}>
             avstå
           </span>
         </td>
@@ -947,7 +925,7 @@ export function OddsetView({ focus = null } = {}) {
   const visible = data.matches.filter((m) => !hidden.includes(m.league))
   const hasSignal = (m) => {
     if (m.research || m.data_conflict) return false
-    if (Object.values(m.value || {}).some((per) => Object.values(per).some((v) => v.edge >= 0.02))) return true
+    if (Object.values(m.value || {}).some((per) => Object.values(per).some(isPlayableValue))) return true
     if (Object.values(m.steam || {}).some((sh) => Math.abs(sh.h6 ?? 0) >= 1.5 || Math.abs(sh.h24 ?? 0) >= 1.5)) return true
     if (Object.values(m.model?.edges || {}).some((e) => e >= 0.05)) return true
     for (const mk of ['ah', 'ou']) {
@@ -993,11 +971,11 @@ export function OddsetView({ focus = null } = {}) {
   // kvalitet q = edge/(odds−1) = Kelly-andelen: straffar högoddsare — samma edge
   // är mycket skörare på odds 15 än på 1.5 (litet fel i fair blåser upp den)
   // En match = ett kort: bara den bästa selektionen (högst q) per match visas.
-  // Urvalet ligger i delade oddsetBestValue — samma som Rek-kolumnen läser.
+  // Urvalet ligger i delade bestValue — samma som Rek-kolumnen läser.
   const signals = []
   for (const m of visible) {
     if (m.research) continue   // aldrig spelkort/Kelly för forskningsligor
-    const best = oddsetBestValue(m)
+    const best = bestValue(m)
     if (best) signals.push({ m, ...best })
   }
   // 📈 Rörelse-radarn: största devigade sharp-skiften — går över ALLA ligor
@@ -1102,8 +1080,8 @@ export function OddsetView({ focus = null } = {}) {
     const { signal, stats, source, hasXg, minute, stage, stageName,
       homeScore, awayScore,
       minuteSource, homeScoreSource, awayScoreSource, home, away } = liveView(m)
-    const levelLabel = signal.level === 'strong' ? 'STARKT'
-      : signal.level === 'watch' ? 'GRANSKA' : 'FÖLJER'
+    const levelLabel = signal.level === 'strong' ? 'STORT GAP'
+      : signal.level === 'watch' ? 'GAP' : 'FÖLJER'
     return (
       <tr key={m.event_id} className={signal.level || 'info'}>
         <td><span className={`radar-table-level ${signal.level || 'info'}`}
@@ -1170,7 +1148,7 @@ export function OddsetView({ focus = null } = {}) {
         {(signal.level === 'watch' || signal.level === 'strong') &&
           <div className="live-radar-reason">{signal.reason}</div>}
         <span className={`live-radar-level ${signal.level || 'info'}`}>
-          {signal.level === 'strong' ? 'STARKT CHANSGAP' : signal.level === 'watch' ? 'GRANSKA LIVE' : 'FÖLJER'}
+          {signal.level === 'strong' ? 'STORT CHANSGAP' : signal.level === 'watch' ? 'CHANSGAP' : 'FÖLJER'}
         </span>
       </div>
     )
@@ -1324,7 +1302,7 @@ export function OddsetView({ focus = null } = {}) {
       value: (m) => m.start ? new Date(m.start).getTime() : null },
     { key: 'league', label: 'Liga', value: (m) => leagueName[m.league] || m.league },
     { key: 'match', label: 'Match', value: (m) => `${m.home} ${m.away}` },
-    { key: 'edge', label: 'Rek/edge', value: (m) => oddsetBestValue(m)?.v.edge ?? null,
+    { key: 'edge', label: 'Rek/edge', value: (m) => bestValue(m)?.v.edge ?? null,
       title: 'Matchens bästa värdeselektion ur samma motor som Värdespel.' },
     { key: 'movement', label: 'Rörelse', value: maxMatchMovement,
       title: 'Största absoluta devigade sharp-rörelse i 6/24 h.' },
@@ -1535,7 +1513,7 @@ export function OddsetView({ focus = null } = {}) {
           </button>
         ))}
         <span className="oddset-tabcount hint">
-          ⚡ {liveRadar?.matches?.length ?? 0} live{liveRadar?.signal_count ? ` · ${liveRadar.signal_count} att granska` : ''}
+          ⚡ {liveRadar?.matches?.length ?? 0} live
           {' '}· 💰 {signals.length} värdespel · 📈 {movers.length} rörelser
         </span>
       </div>
@@ -1586,15 +1564,15 @@ export function OddsetView({ focus = null } = {}) {
         </div>
       )}
       {oddsetTab === 'live' && liveRadar && (
-        <div className={`tab-panel live-radar ${liveRadar.signal_count ? 'active' : ''}`} id="oddset-live-radar">
+        <div className="tab-panel live-radar" id="oddset-live-radar">
           <div className="live-radar-head">
             <div>
               <b>⚡ Live-radar</b>
-              <span className="live-shadow">shadow · inga automatiska spel</span>
+              <span className="live-shadow">för att följa matcherna, inte spela på dem</span>
             </div>
             <span className="hint">
               {liveMatches.length
-                ? `${liveMatches.length} live · ${liveRadar.signal_count} att granska`
+                ? `${liveMatches.length} live`
                 : 'inga matcher med chansdata live'}
               {liveRadar.hidden_no_stats > 0 && (
                 <span title={`Källan rapporterar inga skott- eller chansmått för dessa: ${liveRadar.hidden_by_league}. En tidig match med MÄTTA nollor döljs inte — skillnaden är saknat värde mot noll.`}>
@@ -1620,6 +1598,8 @@ export function OddsetView({ focus = null } = {}) {
             : <EmptyState title="Inga matcher med chansdata live"
                 detail="Matcher utan rapporterade skott eller chanser döljs, men räknas i statusraden ovan." />}
           <div className="live-radar-foot">
+            <b>Spela inte på radarn.</b> Fram till december 2026 gav signalerna 11 %
+            förlust på insatsen, och livespelen som byggde på dem 16 %.{' '}
             Chansgap mäter skapade chanser mot faktiska mål medan tid återstår.
             Saknas xG räknas skott och stora chanser i stället — den varianten
             har ännu inte visat sig förutsäga mål i vår historik. Inget av detta
@@ -1631,7 +1611,7 @@ export function OddsetView({ focus = null } = {}) {
       {oddsetTab === 'varde' && (
         <div className="tab-panel valuelist" id="oddset-varde">
           <div className="valhead"><b>💰 Värdespel just nu</b>
-            <InfoDot text={'Bok-odds över devigat ankare — Smarkets för 1X2, SBOBET för handikapp (sharp-ankrat = den spelbara signalen).\n° = härlett sharp-pris · ★ = flera oberoende signaler pekar åt samma håll.\n¼-Kelly räknas på fair-sannolikheten och din bank.\nEtt kort per match: den bästa selektionen (högst kvalitetsviktad edge).'} />
+            <InfoDot text={'Bok-odds över devigat ankare — Smarkets för 1X2, SBOBET för handikapp (sharp-ankrat = den spelbara signalen).\n° = härlett sharp-pris · ★ = flera oberoende signaler pekar åt samma håll.\n¼-Kelly räknas på fair-sannolikheten och din bank.\nEtt kort per match: den bästa selektionen (högst kvalitetsviktad edge).\nOdds över 4,00 visas inte: där har flaggorna inte gett något mot stängningspriset.'} />
             <span className="spacer" />
             <span className="hint">bank</span>
             <input className="bankin" type="number" value={bank} min="0"
@@ -1644,7 +1624,7 @@ export function OddsetView({ focus = null } = {}) {
                 defaultSort={{ key: 'edge', dir: 'desc' }}
                 className="oddset-list-table value-list-table" />
             : <EmptyState title="Inga värdespel just nu"
-                detail="Inga synliga matcher når spelgrinden: sharp-ankrad edge ≥2 % och kvalitetsgolvet." />}
+                detail={`Inget odds upp till ${MAX_VALUE_ODDS},00 ligger minst 2 % över marknaden.`} />}
         </div>
       )}
       {oddsetTab === 'styrka' && <PowerRankPanel leagues={data.leagues} />}

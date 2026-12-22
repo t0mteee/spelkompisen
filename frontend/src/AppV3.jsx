@@ -5,7 +5,7 @@
 import './AppV3.css'
 import { useEffect, useRef, useState } from 'react'
 import { get, getDetail, readState } from './lib/api.js'
-import { POOL_GAMES, POOL_TABS, FAMILY_LABEL, HIST_FAMILIES, IS_FAMILY, hoursTo, closesIn, fmtDay, fmtKickoff, oddsSkift, selLabel3 } from './lib/labels.js'
+import { AGENT_ACTIVE, POOL_GAMES, POOL_TABS, FAMILY_LABEL, HIST_FAMILIES, IS_FAMILY, hoursTo, closesIn, fmtDay, fmtKickoff, oddsSkift, selLabel3 } from './lib/labels.js'
 import { HistorikHub } from './historik/HistorikHub.jsx'
 import { StatusChip, LagText } from './historik/MinaKuponger.jsx'
 import { StatusPill } from './historik/Tester.jsx'
@@ -20,7 +20,7 @@ import { LabbV3 } from './labb/LabbV3.jsx'
 import { BeslutView } from './beslut/BeslutView.jsx'
 import { Big9View } from './big9/Big9View.jsx'
 import { inboxSummary, splitInbox } from './lib/inbox.js'
-import { AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel, BombenView, OddsetView, Legend, Collection, LoadingState, ErrorState, ErrBoundary, STRATEGIES, BUDGET_STOPS, SYSTEM_BASE, SYSTEM_SVS, FAMILY, kr, fmtClose, PlayRec, oddsetBestValue } from './App.jsx'
+import { AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel, BombenView, OddsetView, Legend, Collection, LoadingState, ErrorState, ErrBoundary, STRATEGIES, BUDGET_STOPS, SYSTEM_BASE, SYSTEM_SVS, FAMILY, kr, fmtClose } from './App.jsx'
 import { beginRequest, payoutMatchesSelection, requestIsCurrent, uniqueDraws } from './poolSelection.js'
 import { projectionBasisText } from './playRec.js'
 import { PoolInputWarning } from './components/PoolInputWarning.jsx'
@@ -28,16 +28,21 @@ import { BuilderGuide } from './components/BuilderGuide.jsx'
 import { PoolWorkbench } from './components/PoolWorkbench.jsx'
 import { LiveView } from './live/LiveView.jsx'
 import { liveSummary } from './lib/liveView.js'
-import { BUILDER_VALUE_WEIGHT, visibleSystemTypes, restoredSysType } from './lib/builderOptions.js'
+import { valueWeightFor, visibleSystemTypes, restoredSysType } from './lib/builderOptions.js'
+import { anchorName, bestValue, MAX_VALUE_ODDS } from './lib/oddsetValue.js'
+import { setNerd, useNerd } from './lib/nerd.js'
+import { SpelRadCard, SpelRadChip } from './components/SpelRad.jsx'
+import { useSpelRad } from './lib/useSpelRad.js'
+import { MandagCard } from './historik/Mandag.jsx'
 
 const VIEWS = [
   { id: 'idag', label: 'Idag', icon: '☀️' },
   { id: 'live', label: 'Live', icon: '🔴' },
   { id: 'pool', label: 'Poolspel', icon: '🎟️' },
   { id: 'oddset', label: 'Oddset', icon: '⚡' },
-  { id: 'beslut', label: 'Beslut', icon: '📨' },
+  { id: 'beslut', label: 'Beslut', icon: '📨', hidden: !AGENT_ACTIVE },
   { id: 'historik', label: 'Historik', icon: '🗄' },
-  { id: 'labb', label: 'Labb', icon: '🔬' },
+  { id: 'labb', label: 'Labb', icon: '🔬', nerd: true },
 ]
 // Byggaren erbjuder bara Standard sedan 2026-10-18 (beslut koordinatorn-2026-
 // 10-18-stada-byggaren-2, val 0). Tabellen står kvar så att sparade och spelade
@@ -61,7 +66,24 @@ const ROW_MODELS = [
   },
 ]
 const ROW_MODEL_LABEL = Object.fromEntries(ROW_MODELS.map((model) => [model.id, model.label]))
-function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponger, openTester, openBeslut, openLive }) {
+// Rådet och väntad återbetalning för ett spelstopp. Egen komponent så att varje
+// omgång hämtar sitt råd när raden visas.
+function StopRad({ product, draw }) {
+  const rad = useSpelRad(product, draw)
+  if (!rad) return null
+  return (
+    <span className="v3stoprad" title={rad.text}>
+      <SpelRadChip rad={rad} />
+      {rad.prognos && rad.level !== 'vanta'
+        ? <span className="v3hint">väntat {Math.round(rad.prognos.per_100)} kr per 100 kr</span>
+        : rad.level === 'vanta' && <span className="v3hint">rådet kommer sista dygnet</span>}
+    </span>
+  )
+}
+
+function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponger, openTester, openBeslut, openLive, openMandag }) {
+  const nerd = useNerd()
+  const [mandag, setMandag] = useState(null)
   const [pool, setPool] = useState(null)
   const [oddset, setOddset] = useState(null)
   const [ledger, setLedger] = useState(null)
@@ -145,10 +167,13 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
     // på Oddset hinner då avmontera Dashboarden och rensa timern, så dess
     // synkrona backendjobb hamnar aldrig framför Oddsets första svar.
     defer(() => {
-      guarded(request('/api/oddset/predictions/summary'), setLedger)
-      guarded(request('/api/pool/tests'), setTests)
+      if (nerd) {
+        guarded(request('/api/oddset/predictions/summary'), setLedger)
+        guarded(request('/api/pool/tests'), setTests)
+      }
+      guarded(request('/api/pool/mandag'), setMandag)
       guarded(request('/api/health'), setHealth)
-      guarded(request('/api/spelai/inbox'), setInbox)
+      if (AGENT_ACTIVE) guarded(request('/api/spelai/inbox'), setInbox)
       // Kupongerna utan livebild (snabbt). Livebilden kommer färdigräknad ur
       // backendens bakgrundshubb (/api/pool/live, 2026-10-15); Idag räknar
       // aldrig själv liverättning eller chans och väntar aldrig på källorna.
@@ -178,7 +203,7 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
     }
   // load/clearDeferred hör till mountens controller och ska inte bytas under
   // dess livstid; varje ny vy får en ny komponent/controller.
-  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nerd])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live nu-kortet följer hubben var 30:e s medan något pågår, utan att resten
   // av Idag laddas om (den laddar om varannan minut som förut).
@@ -192,12 +217,12 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
   }, [liveActive])
 
   // värdespel + rörelser ur samma payload som Oddset-vyn (sanerad: research bär inga).
-  // Urvalet ligger i delade oddsetBestValue (App.jsx) — samma som 💰-korten/Rek.
+  // Urvalet ligger i delade bestValue (lib/oddsetValue.js), samma som 💰-korten/Rek.
   const signals = []
   const movers = []
   for (const m of oddset?.matches || []) {
     if (m.start && new Date(m.start) < new Date()) continue
-    const best = oddsetBestValue(m)
+    const best = bestValue(m)
     if (best) signals.push({ m, ...best })
     let move = null
     for (const [sg, sh] of Object.entries(m.steam || {})) {
@@ -395,7 +420,7 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
                         {g.pay.jackpot > 0 && <span className="v3jackpot">💰 {kr(g.pay.jackpot)}</span>}
                       </span>
                     )}
-                    {g.pay?.available && <PlayRec payouts={g.pay} product={g.id} />}
+                    {g.id !== 'bomben' && <StopRad product={g.draw.product} draw={g.draw.draw_number} />}
                   </>
                 )}
               </button>
@@ -406,9 +431,9 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
         <div className="v3card">
           <div className="v3cardhead"><h3>💰 Värdespel</h3>
             <button className="v3more" onClick={() => openOddset('varde')}>alla →</button></div>
-          {!signals.length && <span className="v3hint">Inga sharp-ankrade edges ≥ 2 % just nu.</span>}
-          {signals.length > 0 && <span className="v3hint">sorterat på kvalitet (Kelly-andel),
-            inte på rå edge — samma urval som värdekorten i Oddset</span>}
+          {!signals.length && <span className="v3hint">Inget spelbart odds upp till {MAX_VALUE_ODDS},00 ligger minst 2 % över marknaden just nu.</span>}
+          {signals.length > 0 && <span className="v3hint">odds upp till {MAX_VALUE_ODDS},00,
+            de säkraste först</span>}
           {signals.slice(0, 5).map(({ m, mk, sg, v }, i) => (
             <div key={i} className="v3row v3feedrow">
               <span className="v3feedtop">
@@ -418,18 +443,15 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
               <span className="v3feedmatch">{m.home} – {m.away}</span>
               <span className="v3hint">
                 {ligaNamn[m.league] || m.league}{m.start ? ` · ${fmtKickoff(m.start)}` : ''}
-                {/* Priset mot det pris edgen FAKTISKT räknas mot: Pinnacle
-                    devigad (1/fair). Pinnacles råa kvot ligger under sin marginal
-                    och är inte den som jämförs — fair-procenten sa samma sak men
-                    i en enhet som inte går att ställa bredvid bokens odds. */}
+                {/* Rättvist pris = ankarets sannolikhet utan marginal (1/fair). */}
                 {' · '}{v.book} {v.odds?.toFixed(2)}
-                {v.fair ? ` mot Pinnacle ${(1 / v.fair).toFixed(2)} devigad` : ''}
-                {v.q != null ? ` · kval ${(v.q * 100).toFixed(1)} %` : ''}
+                {v.fair ? ` · rättvist pris ${(1 / v.fair).toFixed(2)} enligt ${anchorName(v)}` : ''}
+                {nerd && v.q != null ? ` · kval ${(v.q * 100).toFixed(1)} %` : ''}
                 {v.derived ? ' · härlett pris' : ''}
               </span>
               {/* "bekräftat kvar" får bara stå när det oförändrade bokpriset
-                  återobserverats EFTER Pinnacles senaste prisändring. */}
-              {v.held_after_sharp && <span className="v3held" title={`Bokpriset låg kvar oförändrat när det observerades efter Pinnacles senaste prisändring${v.sharp_changed_at ? ` (${fmtKickoff(v.sharp_changed_at)})` : ''} — inte bara ett färskt cachepris.`}>✓ bekräftat kvar</span>}
+                  återobserverats EFTER ankarets senaste prisändring. */}
+              {v.held_after_sharp && <span className="v3held" title={`Bokpriset låg kvar oförändrat när det observerades efter att marknaden senast ändrade priset${v.sharp_changed_at ? ` (${fmtKickoff(v.sharp_changed_at)})` : ''} — inte bara ett färskt cachepris.`}>✓ bekräftat kvar</span>}
             </div>
           ))}
         </div>
@@ -437,7 +459,7 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
         <div className="v3card">
           <div className="v3cardhead"><h3>📈 Rörelser</h3>
             <button className="v3more" onClick={() => openOddset('radar')}>radar →</button></div>
-          {!movers.length && <span className="v3hint">Inga devigade skift ≥ 1,5 pp senaste dygnet.</span>}
+          {!movers.length && <span className="v3hint">Inga större rörelser senaste dygnet.</span>}
           {movers.slice(0, 5).map(({ m, sg, pp, h6, h24 }, i) => {
             // Rubriksiffran är det STÖRSTA av fönstren — oddsparet måste gälla
             // just det fönstret, annars beskriver de två olika rörelser.
@@ -453,7 +475,7 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
                 <span className="v3feedmatch">{m.home} – {m.away}{m.research ? ' · 🔬' : ''}</span>
                 <span className="v3hint">
                   {ligaNamn[m.league] || m.league}{m.start ? ` · ${fmtKickoff(m.start)}` : ''}
-                  {skift ? ` · Pinnacle ${skift} på ${drivande} h` : ''}
+                  {skift ? ` · Smarkets ${skift} på ${drivande} h` : ''}
                   {/* Det andra fönstret avgör om skiftet PÅGÅR eller är gammalt:
                       ett dygnsskift utan rörelse senaste sex timmarna är avstannat. */}
                   {andra != null
@@ -486,7 +508,9 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
           </div>
         )}
 
-        <div className="v3card">
+        <MandagCard data={mandag} onOpen={openMandag} />
+
+        {nerd && <div className="v3card">
           <div className="v3cardhead"><h3>🧭 Signal-facit</h3>
             <button className="v3more" onClick={openLabb}>detaljer i Labb →</button></div>
           {!primaryGroups.length && <span className="v3hint">Inga primära signalgrupper ännu.</span>}
@@ -512,9 +536,9 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
           ))}
           {ledger && <span className="v3hint">{ledger.n_predictions} frysta prediktioner ·
             {' '}{ledger.n_captures} fångster · grönt kräver KI &gt; 0 out-of-time</span>}
-        </div>
+        </div>}
 
-        <div className="v3card">
+        {nerd && <div className="v3card">
           <div className="v3cardhead"><h3>🧪 Tester</h3>
             <button className="v3more" onClick={() => openTester()}>alla →</button></div>
           {!tests && <span className="v3hint">Hämtar testkatalogen…</span>}
@@ -533,7 +557,7 @@ function DashboardV3({ openPool, openOddset, openHistorik, openLabb, openKuponge
                 beslut enligt respektive förregistrering, aldrig löpande</span>
             </>
           })()}
-        </div>
+        </div>}
 
         <div className="v3card">
           <div className="v3cardhead"><h3>🗄 Historikfacit</h3>
@@ -648,6 +672,7 @@ function ComplementaryChooser({ primary, meta, onUsePrimary, onUseAlternative })
 }
 
 function PoolV3() {
+  const nerd = useNerd()
   // Läs localStorage exakt en gång vid mount. Lat useState-init i stället för
   // useRef(...).current, som annars läses under render.
   const [saved] = useState(readState)
@@ -681,6 +706,7 @@ function PoolV3() {
     saved.couponValueWeight ?? null)
   const [selected, setSelected] = useState(null)
   const [loading, setLoading] = useState(false)
+  const rad = useSpelRad(game === 'bomben' || game === 'big9' ? null : product, draw)
   const [err, setErr] = useState(null)
   const [bombenNonce, setBombenNonce] = useState(0)
   const [building, setBuilding] = useState(false)
@@ -847,7 +873,7 @@ function PoolV3() {
   const nMatches = analysis?.matches?.length || 0
   const systemTypes = visibleSystemTypes(
     nMatches === 13 ? [...SYSTEM_BASE, ...SYSTEM_SVS] : SYSTEM_BASE)
-  const effectiveValueWeight = BUILDER_VALUE_WEIGHT
+  const effectiveValueWeight = valueWeightFor(strategy)
   const budgetIdx = BUDGET_STOPS.reduce((best, v, i) =>
     Math.abs(v - budget) < Math.abs(BUDGET_STOPS[best] - budget) ? i : best, 0)
   const rowShares = (pickRows?.length && analysis?.matches?.length === pickRows[0]?.length) ? (() => {
@@ -924,7 +950,7 @@ function PoolV3() {
             {currentPayouts?.available && <> · spelvärde <b className={((currentPayouts.spelvarde_proj ?? currentPayouts.spelvarde) || 0) >= 1 ? 'pos' : ''}>
               {Math.round(((currentPayouts.spelvarde_proj ?? currentPayouts.spelvarde) || 0) * 100)}%</b></>}
             {currentPayouts?.jackpot > 0 && <> · 💰 {kr(currentPayouts.jackpot)}</>}
-            {currentPayouts?.available && <PlayRec payouts={currentPayouts} product={product} expandable />}
+            <SpelRadChip rad={rad} />
           </span>
         )}
       </div>
@@ -946,6 +972,7 @@ function PoolV3() {
       {game !== 'bomben' && analysis && (
         <>
           <PoolInputWarning key={`analysis:${product}:${draw}`} health={analysis.input_health} />
+          <SpelRadCard rad={rad} />
           <section id="analys" className="wb-section">
             <PoolWorkbench
               key={`${product}:${draw}`}
@@ -975,7 +1002,7 @@ function PoolV3() {
               buildConfig={{
                 strategy,
                 budget,
-                value_weight: couponValueWeight ?? BUILDER_VALUE_WEIGHT / 100,
+                value_weight: couponValueWeight ?? effectiveValueWeight / 100,
                 source: sys ? 'byggare' : 'manuell',
               }}
               selectedMatch={selected}
@@ -986,8 +1013,8 @@ function PoolV3() {
           {sys && (
             <details className="v3extras">
               <summary>
-                Portföljsimulering (WP6) &amp; radförklaring
-                {sys.portfolio_mc?.available && (
+                Mer om förslaget
+                {nerd && sys.portfolio_mc?.available && (
                   <span className="wb-sum-meta">
                     {' '}· förv. utd. {kr(sys.portfolio_mc.mean_return)} · EV{' '}
                     {sys.portfolio_mc.net_ev >= 0 ? '+' : ''}{kr(sys.portfolio_mc.net_ev)} (
@@ -1045,7 +1072,7 @@ function PoolV3() {
           )}
 
           <details className="v3extras" open={selected != null}>
-            <summary>Detaljtabell (sharp-odds, rörelser, O/U &amp; matchbild)</summary>
+            <summary>Detaljtabell med odds, rörelser och matchbild</summary>
             <section>
               <Legend />
               <AnalysisTable matches={analysis.matches} product={product} drawNumber={analysis.draw_number}
@@ -1054,7 +1081,7 @@ function PoolV3() {
             </section>
           </details>
 
-          <details className="v3extras">
+          {nerd && <details className="v3extras">
             <summary>Avancerad kupongvy (Kelly, egen omsättning &amp; radutforskare)</summary>
             <section id="kupong">
               {couponNotice?.product === product && couponNotice?.draw === draw && <div className="coupon-confirmation" role="status">
@@ -1065,7 +1092,7 @@ function PoolV3() {
                 picks={picks} pickRows={pickRows}
                 payouts={currentPayouts} product={product} draw={draw} onClear={clearCoupon}
                 buildConfig={{ strategy, budget,
-                  value_weight: couponValueWeight ?? BUILDER_VALUE_WEIGHT / 100,
+                  value_weight: couponValueWeight ?? effectiveValueWeight / 100,
                   source: couponVariant === 'Kupong A' ? 'byggare-komplement-a'
                     : couponVariant === 'Kupong B' ? 'byggare-komplement-b'
                       : couponVariant === 'Förslag' && couponModel === 'portfolio_v1'
@@ -1078,9 +1105,9 @@ function PoolV3() {
                   label: [couponVariant, couponModel && couponModel !== 'standard'
                     ? ROW_MODEL_LABEL[couponModel] : null].filter(Boolean).join(' · ') }} />
             </section>
-          </details>
+          </details>}
 
-          <details className="v3extras">
+          {nerd && <details className="v3extras">
             <summary>Sharp-odds, steam &amp; signal-facit</summary>
             <div className="v3cols">
               <section>
@@ -1095,7 +1122,7 @@ function PoolV3() {
                 <ClvPanel key={game} group={game} />
               </section>
             </div>
-          </details>
+          </details>}
         </>
       )}
     </div>
@@ -1134,6 +1161,7 @@ export default function AppV3() {
   // flikbyte och när sidan blir synlig igen (ingen polling i bakgrunden).
   const [pending, setPending] = useState(0)
   useEffect(() => {
+    if (!AGENT_ACTIVE) return undefined
     let alive = true
     const refresh = () => {
       if (document.hidden) return
@@ -1165,6 +1193,7 @@ export default function AppV3() {
     if (changedPage) window.scrollTo({ top: 0 })
   }
   const view = route.view
+  const nerd = useNerd()
   const go = (v) => navigate({ view: v })
   const openOddset = (target = null) => navigate({ view: 'oddset', focus: target })
   const openPool = (g) => {
@@ -1177,6 +1206,7 @@ export default function AppV3() {
   }
   const openKuponger = (id = null) => navigate({ view: 'historik', tab: 'kuponger', coupon: id ?? null })
   const openTester = (test = null) => navigate({ view: 'historik', tab: 'tester', test })
+  const openMandag = () => navigate({ view: 'historik', tab: 'mandag' })
   const openBeslut = (item = null) => navigate({ view: 'beslut', item })
   const openHistorik = (p = null, focus = null) => (focus === 'system'
     ? openTester('standard')
@@ -1189,7 +1219,7 @@ export default function AppV3() {
           ⚽ Spelkompisen
         </button>
         <nav className="v3nav" aria-label="Vy">
-          {VIEWS.map((v) => (
+          {VIEWS.filter((v) => view === v.id || (!v.hidden && (!v.nerd || nerd))).map((v) => (
             <button key={v.id} className={view === v.id ? 'on' : ''}
               onClick={() => (v.id === 'oddset' ? openOddset(null) : go(v.id))}>
               <span aria-hidden="true">{v.icon}</span> {v.label}
@@ -1200,8 +1230,8 @@ export default function AppV3() {
           ))}
         </nav>
         <div className="v3right">
-          <a className="v3agentlink" href={agentAppUrl(window.location)}
-            title="spel-ai-kompisen: agentens app (port 5176)">Agenten →</a>
+          {AGENT_ACTIVE && <a className="v3agentlink" href={agentAppUrl(window.location)}
+            title="spel-ai-kompisen: agentens app (port 5176)">Agenten →</a>}
           <Collection />
         </div>
       </header>
@@ -1210,7 +1240,7 @@ export default function AppV3() {
           <DashboardV3 openPool={openPool} openOddset={openOddset}
             openHistorik={openHistorik} openLabb={() => go('labb')}
             openKuponger={openKuponger} openTester={openTester} openBeslut={openBeslut}
-            openLive={() => go('live')} />
+            openLive={() => go('live')} openMandag={openMandag} />
         </ErrBoundary>}
         {view === 'live' && <ErrBoundary><LiveView /></ErrBoundary>}
         {view === 'pool' && <ErrBoundary><PoolV3 /></ErrBoundary>}
@@ -1221,7 +1251,11 @@ export default function AppV3() {
         {view === 'labb' && <ErrBoundary><LabbV3 /></ErrBoundary>}
         {view === 'beslut' && <ErrBoundary><BeslutView focus={route.item ?? null} /></ErrBoundary>}
       </main>
-      <footer className="v3foot">Lokal data från Svenska Spel + Pinnacle · personligt verktyg</footer>
+      <footer className="v3foot">
+        <span>Odds och streck från Svenska Spel, jämförda med Smarkets och SBOBET. Personligt verktyg.</span>
+        <label className="v3checkline"><input type="checkbox" checked={nerd}
+          onChange={(e) => setNerd(e.target.checked)} /> För nördar: visa tester, labb och simuleringar</label>
+      </footer>
     </div>
   )
 }

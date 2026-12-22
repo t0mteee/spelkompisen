@@ -45,9 +45,17 @@ export const kappaFor = (product, correct) => KAPPA[product]?.[correct] ?? 1.0
 // builder._pq hela tiden; frontend saknade det helt — samma golv måste
 // gälla i båda annars visar UI:t en annan EV än den byggaren optimerade.
 export const FOLK_MIN = 0.001
+// Svenska Spels jackpotbelopp är HELA toppotten, inte ett tillägg (samma regel
+// som backend: builder._prize_pools, uppmätt på 36 av 36 jackpotomgångar).
+export const tierPool = (ordinary, isTop, jackpot = 0) =>
+  (isTop ? Math.max(ordinary, jackpot || 0) : ordinary)
+// Poolmodell x5 (backend/app/pool_v5.py): kalibrerad sannolikhet och väntat
+// slutstreck. Saknas de (gammalt svar, annat spel) gäller marknadens tal.
+export const poolProb = (o) => o?.prob_pool ?? o?.fair_prob ?? 0
 export const folkProb = (o) => {
   if (!o) return FOLK_MIN
-  const q = o.streck != null ? o.streck / 100 : (o.fair_prob || 0)
+  const streck = o.streck_final ?? o.streck
+  const q = streck != null ? streck / 100 : (o.fair_prob || 0)
   return Math.max(q, FOLK_MIN)
 }
 export function evalRows(rowFF, tiers, field, N, minDividend = 0, product = null) {
@@ -89,13 +97,13 @@ export function couponStats(matches, picks, payouts, minDividend = 0, turnoverOv
   if (pickRows && pickRows.length && pickRows.every((r) => r.length === N)) {
     const tiers = (payouts?.tiers || []).map((t) => ({
       correct: t.correct,
-      pool: turnover * ratio * (t.share || 0) + (t.correct === N ? jackpot : 0),
+      pool: tierPool(turnover * ratio * (t.share || 0), t.correct === N, jackpot),
     }))
     const poolMap = {}; tiers.forEach((t) => { poolMap[t.correct] = t.pool })
     const field = turnover / rowPrice
     const rowFF = pickRows.map((r) => r.map((s, i) => {
       const o = matches[i].outcomes[s] || {}
-      return { fair: o.fair_prob || 0, folk: folkProb(o) }
+      return { fair: poolProb(o), folk: folkProb(o) }
     }))
     const modelOk = field > 0 && tiers.length > 0
     const e = modelOk ? evalRows(rowFF, tiers, field, N, minDividend, payouts?.product)
@@ -115,7 +123,7 @@ export function couponStats(matches, picks, payouts, minDividend = 0, turnoverOv
   for (const m of matches) {
     const sel = picks[m.event_number] || []
     if (sel.length === 0) complete = false
-    ps.push(sel.reduce((a, s) => a + (m.outcomes[s]?.fair_prob || 0), 0))
+    ps.push(sel.reduce((a, s) => a + poolProb(m.outcomes[s]), 0))
     counts.push(sel.length)
   }
   // Generating-function-poly för fulla systemet (fallback om vi inte enumererar)
@@ -129,10 +137,10 @@ export function couponStats(matches, picks, payouts, minDividend = 0, turnoverOv
   const fullRows = complete ? counts.reduce((a, c) => a * c, 1) : 0
   const expectedCorrect = ps.reduce((a, b) => a + b, 0)
   const selectedCount = counts.filter((c) => c > 0).length
-  // potter räknas från (ev. överstyrd) omsättning × andel; jackpot läggs på toppnivån
+  // potter räknas från (ev. överstyrd) omsättning × andel; jackpot är toppnivåns hela pott
   const tiers = (payouts?.tiers || []).map((t) => ({
     correct: t.correct,
-    pool: turnover * ratio * (t.share || 0) + (t.correct === N ? jackpot : 0),
+    pool: tierPool(turnover * ratio * (t.share || 0), t.correct === N, jackpot),
   }))
   const poolMap = {}; tiers.forEach((t) => { poolMap[t.correct] = t.pool })
   const field = turnover / rowPrice
@@ -142,7 +150,7 @@ export function couponStats(matches, picks, payouts, minDividend = 0, turnoverOv
   let modelOk = false, e = null
   if (complete && field > 0 && fullRows > 0 && fullRows <= 20000 && tiers.length) {
     const lists = matches.map((m) => (picks[m.event_number] || []).map((s) => ({
-      fair: m.outcomes[s]?.fair_prob || 0,
+      fair: poolProb(m.outcomes[s]),
       folk: folkProb(m.outcomes[s]),
     })))
     const rowFF = []
@@ -182,7 +190,7 @@ export function systemStats(sys, matches, payouts) {
   const jackpot = sys.jackpot ?? payouts.jackpot ?? 0
   const tiers = (payouts.tiers || []).map((t) => ({
     correct: t.correct,
-    pool: turnover * ratio * (t.share || 0) + (t.correct === N ? jackpot : 0),
+    pool: tierPool(turnover * ratio * (t.share || 0), t.correct === N, jackpot),
   }))
   if (!tiers.length || field <= 0) return null
   const byEv = {}; matches.forEach((m) => { byEv[m.event_number] = m })
@@ -200,7 +208,7 @@ export function systemStats(sys, matches, payouts) {
   }
   const rowFF = rowsSigns.map((r) => r.map((s, i) => {
     const o = byEv[picks[i]?.event_number]?.outcomes?.[s] || {}
-    return { fair: o.fair_prob || 0, folk: folkProb(o) }
+    return { fair: poolProb(o), folk: folkProb(o) }
   }))
   const e = evalRows(rowFF, tiers, field, N, 0, payouts?.product)
   const cost = rowsSigns.length * rowPrice

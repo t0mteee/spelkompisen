@@ -4,7 +4,7 @@
 // `#/tester/ph5/stryktipset/4969/h3/<nyckel>` exakt den testkupongen och
 // `#/live` livesidan med alla pågående poolomgångar.
 // Ren logik utan React så `node --test` når den.
-const HIST_TABS = new Set(['kuponger', 'tester', 'facit'])
+const HIST_TABS = new Set(['kuponger', 'mandag', 'tester', 'facit'])
 
 export function parseRoute(hash) {
   const raw = String(hash || '').replace(/^#\/?/, '').replace(/\/+$/, '')
@@ -23,6 +23,7 @@ export function parseRoute(hash) {
       ? { product, draw_number: Number(draw), horizon, config_key: config } : null
     return { view: 'historik', tab: 'tester', test: test || null, open }
   }
+  if (head === 'mandag') return { view: 'historik', tab: 'mandag' }
   if (head === 'facit') return { view: 'historik', tab: 'facit', product: rest[0] || null }
   if (head === 'historik') return { view: 'historik', tab: HIST_TABS.has(rest[0]) ? rest[0] : 'kuponger' }
   if (head === 'beslut') {
@@ -49,6 +50,7 @@ export function formatRoute(route) {
       }
       return `#/tester/${enc(route.test)}`
     }
+    if (tab === 'mandag') return '#/mandag'
     return route.product ? `#/facit/${enc(route.product)}` : '#/facit'
   }
   if (route.view === 'beslut') return route.item != null ? `#/beslut/${enc(route.item)}` : '#/beslut'

@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { copyText, downloadText } from '../lib/clipboard.js'
 import { egnaRaderFilename, egnaRaderText, egnaRaderUrl } from '../App.jsx'
 import { changePoints } from './charts.jsx'
+import { SystemPromise } from './SpelRad.jsx'
+import { STRATEGY_NAME } from '../lib/builderOptions.js'
 import {
   EMPTY_FILTERS,
   SIGNS,
@@ -142,7 +144,7 @@ function OddsPayoutChart({ summary, filters, onFilterChange, payouts }) {
           <h3>Odds och utdelning</h3>
           {summary.total > 0 && summary.payoutMedian != null && (
             <span className="wb-sub">
-              Medianutdelning <b>{formatCompactNum(summary.payoutMedian)} kr</b>
+              Radernas medianutdelning <b>{formatCompactNum(summary.payoutMedian)} kr</b>
             </span>
           )}
         </div>
@@ -250,7 +252,7 @@ function OddsPayoutChart({ summary, filters, onFilterChange, payouts }) {
               {activeBucket
                 ? `${activeBucket.label}: Odds ${activeBucket.oddsCount} rader (${activeBucket.oddsPct.toFixed(0)} %) · Utdelning ${activeBucket.payoutCount} rader (${activeBucket.payoutPct.toFixed(0)} %)`
                 : payouts?.projected_turnover
-                  ? `Beräknad toppvinst mot prognos ${Math.round(payouts.projected_turnover).toLocaleString('sv-SE')} kr${payouts.jackpot ? ` + ${Math.round(payouts.jackpot).toLocaleString('sv-SE')} kr jackpot` : ''}`
+                  ? `Beräknad toppvinst mot prognos ${Math.round(payouts.projected_turnover).toLocaleString('sv-SE')} kr${payouts.jackpot ? ` (jackpot ${Math.round(payouts.jackpot).toLocaleString('sv-SE')} kr)` : ''}`
                   : payouts?.turnover
                     ? `Beräknad toppvinst mot omsättning ${Math.round(payouts.turnover).toLocaleString('sv-SE')} kr`
                     : 'Utdelningsmodell väntar på omsättning'}
@@ -450,7 +452,7 @@ export function PoolWorkbench({
           <div className="wb-autopilot">
             <div className="wb-autopilot-top">
               <div className="wb-autopilot-title">
-                <span className="wb-bot-badge">pool-x3-v2</span>
+                <span className="wb-bot-badge">x5</span>
                 <span>Bygg automatiskt förslag</span>
               </div>
               <button
@@ -471,7 +473,7 @@ export function PoolWorkbench({
                     className={strategy === s ? 'on' : ''}
                     onClick={() => onStrategyChange(s)}
                   >
-                    {s}
+                    {STRATEGY_NAME[s] || s}
                   </button>
                 ))}
               </div>
@@ -497,6 +499,7 @@ export function PoolWorkbench({
                 ))}
               </select>
             </div>
+            {sys && !filtersOn && <SystemPromise sys={sys} nMatches={nMatches} />}
           </div>
 
           <div className="wb-coupon-head">

@@ -1681,7 +1681,8 @@ def system(product: str = "stryktipset",
     from .pool_input_health import report
     response["input_health"] = report(market)
     response["row_model"] = row_model
-    if plan and response.get("num_rows"):
+    # Provet på gamla omgångar gäller radvalet, inte system byggda av hela tecken.
+    if plan and response.get("num_rows") and s.system_type == "värderader":
         response["history"] = rad_mod.history_for(
             len(market.matches), response["num_rows"])
     if experiment_audit:

@@ -6,19 +6,20 @@ import { SystemComposition } from './components/SystemComposition.jsx'
 import { Fragment, useEffect, useState } from 'react'
 import './App.css'
 import { payoutMatchesSelection } from './poolSelection.js'
-import { kompaktKr, playRecommendation, projectionBasisText } from './playRec.js'
+import { projectionBasisText } from './playRec.js'
+import { useNerd } from './lib/nerd.js'
 import { fmt, timeAgo, fmtTs, fmtClose, fmtFetched, fmtStart, kr, pct } from './lib/format.js'
 import { VARIANT, FAMILY } from './lib/families.js'
-import { folkProb, couponStats, systemStats } from './lib/poolEv.js'
+import { folkProb, poolProb, tierPool, couponStats, systemStats } from './lib/poolEv.js'
 import { useStoredBool, LoadingState, EmptyState, ErrorState, ErrBoundary } from './components/ui.jsx'
 import { useSortedRows, SortableTable } from './components/SortableTable.jsx'
 import { StreckBar, changePoints, MovementChart } from './components/charts.jsx'
-import { oddsetBestValue, OddsetView } from './oddset/OddsetView.jsx'
+import { OddsetView } from './oddset/OddsetView.jsx'
 
 // Profilen tuff togs bort ur byggaren 2026-10-18 (beslut koordinatorn-2026-10-18-
 // stada-poolvarianter: sämst utfall överallt). Backend kan fortfarande bygga den
 // för historikens och forskningsarmarnas skull; den erbjuds bara inte här.
-const STRATEGIES = ['säker', 'medel']
+const STRATEGIES = ['medel', 'säker']
 // strategin sätter en startpunkt på EV-/värdereglaget (samma axel), så de inte krockar
 const STRATEGY_EV = { säker: 20, medel: 50 }
 // budgetsteg (tak för insatsen) – slider istället för sifferfält.
@@ -135,7 +136,7 @@ function recExtra(rec) {
   return (rec || '').split('. ').slice(1).map((p) => {
     const m = p.match(/([1X2](?:\/[1X2])*)\s*$/)
     const sign = m ? m[1] : ''
-    if (p.startsWith('sharp-värde')) return `Pinnacle ser värde på ${sign} som folket missat`
+    if (p.startsWith('sharp-värde')) return `Marknaden ser värde på ${sign} som folket missat`
     if (p.startsWith('men värde på')) return `värde (underspelat av folket) på ${sign}`
     if (p.startsWith('värdetecken')) return `värdetecken (underspelat) på ${sign}`
     if (p.startsWith('SS billigt')) return `SS-odds för höga på ${sign} (felprisat)`
@@ -484,6 +485,7 @@ function ColorLab({ sys, onRecalc }) {
 
 function SystemView({ sys, matches, payouts, onRecalc, onUse, label = null,
   actionLabel = '⬇ Lägg i kupongen', showHonesty = true }) {
+  const nerd = useNerd()
   const [mfCopied, setMfCopied] = useState(false)
   // Ärlig byggartext för 13-matchsspelen (PH5-radvalsablationen) — bara text,
   // ingen logikändring. Produkt ur payouts; 13 matcher = Stryk/Europa som fallback.
@@ -491,14 +493,13 @@ function SystemView({ sys, matches, payouts, onRecalc, onUse, label = null,
     ? payouts.product === 'stryktipset' || payouts.product === 'europatipset'
     : matches?.length === 13) && (
     <p className="hint build-honesty">
-      PH5-ablation (3 976 omgångar, 2026-07-26): radvalsmetoden ger ingen påvisad
-      fördel mot folk-/favoritrad på 13-matchsspel vid budgetar upp till 512 rader
-      — täckningen är för gles. Historiska träffresultat är inte belägg för framtida vinst.
+      Med högst 512 rader går 13 rätt in ungefär en gång på hundra. Liknande system har
+      gett 33–46 kr tillbaka per 100 kr, utan de tre bästa omgångarna.
     </p>
   )
   if (!sys) return honest13 || null
   const st = systemStats(sys, matches, payouts)
-  const mc = sys.portfolio_mc?.available ? sys.portfolio_mc : null
+  const mc = nerd && sys.portfolio_mc?.available ? sys.portfolio_mc : null
   const payTiers = (payouts?.tiers || []).filter((t) => t.correct != null).sort((a, b) => b.correct - a.correct)
   // rad-system (EV-topp/färg/reducerat): tecknen i tabellen är ett URVAL av rader,
   // inte ett kombinationssystem — visa per tecken hur många rader som använder det
@@ -562,10 +563,10 @@ function SystemView({ sys, matches, payouts, onRecalc, onUse, label = null,
           </div>
         </div>
       )}
-      {sys.portfolio_mc && !sys.portfolio_mc.available && (
+      {nerd && sys.portfolio_mc && !sys.portfolio_mc.available && (
         <div className="rule">Portföljsimulering ej tillgänglig: {sys.portfolio_mc.reason}</div>
       )}
-      {st && !st.tooBig && (
+      {nerd && st && !st.tooBig && (
         <>
           <div className="coupon-kpis">
             <div className="kpi"><span>{kr(st.cost)}</span>insats</div>
@@ -652,10 +653,10 @@ function svsUrl(product, draw) {
 // `hidden` = erbjuds inte i byggaren (beslut koordinatorn-2026-10-18-stada-
 // byggaren-2, val 0). Definitionerna står kvar: backend bygger dem fortfarande.
 const SYSTEM_BASE = [
-  { id: 'ev', label: 'Värderader (EV × träffchans)', q: 'ev=true' },
-  { id: 'ev_math', label: 'Matematiskt (EV × X-skydd)', q: 'ev_math=true' },
+  { id: 'ev', label: 'Värderader (standard)', q: 'ev=true' },
+  { id: 'ev_math', label: 'Matematiskt (värde)', q: 'ev_math=true' },
   { id: 'farg', label: 'Färgreducering (min/max per färg)', q: 'color=true', hidden: true },
-  { id: 'math', label: 'Matematiskt (max träffchans)', q: 'reduced=false' },
+  { id: 'math', label: 'Matematiskt (högst träffchans)', q: 'reduced=false' },
   { id: 'red', label: 'Reducerat (värde)', q: 'reduced=true' },
   { id: 'g', label: 'Egen reducering (garanti)', q: 'reduced=true&guarantee=', dynamic: true, hidden: true },
 ]
@@ -741,7 +742,7 @@ function PayoutTable({ s, tiers, payouts, jackpot }) {
         </tbody>
       </table>
       <p className="hint">*Prispott = omsättning ({kr(effTurnover)}, {basis})
-        × Svenska Spels vinstplan{jackpot ? ` + jackpot ${kr(jackpot)}` : ''}. Lägsta/högsta = utdelningens
+        × Svenska Spels vinstplan{jackpot ? ` (toppnivån minst jackpoten ${kr(jackpot)})` : ''}. Lägsta/högsta = utdelningens
         spann beroende på om en favorit-tung eller skräll-rad vinner; medel är sannolikhetsviktat.
         Toppnivån bygger på radens exakta streckprodukt. Lägre nivåers medvinnare är en
         oberoende-streck-approximation och kan avvika när det faktiska matchutfallet är känt.</p>
@@ -766,12 +767,12 @@ function RowExplorer({ rows, matches, payouts, turnover, jackpot }) {
   const field = turnover > 0 ? turnover / rowPrice : 0
   const ratio = payouts?.ratio || 0
   const topShare = payouts?.tiers?.find((t) => t.correct === N)?.share || 0
-  const pool = turnover * ratio * topShare + (jackpot || 0)
+  const pool = tierPool(turnover * ratio * topShare, true, jackpot)
   const data = rows.map((r) => {
     let p = 1, q = 1, dev = 0
     r.forEach((s, i) => {
       const o = matches[i].outcomes[s] || {}
-      p *= o.fair_prob || 0
+      p *= poolProb(o)
       q *= folkProb(o)
       if (rank[i][s] !== 0) dev++
     })
@@ -1107,7 +1108,7 @@ function SteamPanel({ product, draw, matches }) {
   if (!rows.length) return <p className="hint">Inga devigade skift ≥ 1 pp ännu — fylls på när sharp-serien växer.</p>
   return (
     <div className="steam">
-      <p className="hint">Devigad Pinnacle-sannolikhet nu jämfört med för 6/24/72 h sedan.
+      <p className="hint">Marknadens sannolikhet nu jämfört med för 6/24/72 h sedan.
         Stora positiva skift = marknaden backar tecknet på riktigt (🔥-flaggan triggas på +{'3,5'} pp).</p>
       <table className="grid compact steam-table">
         <thead><tr><th>Match</th><th>Tecken</th><th>Sannolikhet nu</th><th>Δ 6 h</th><th>Δ 24 h</th><th>Δ 72 h</th></tr></thead>
@@ -1343,19 +1344,17 @@ function BombenView({ draw, nonce }) {
   return (
     <section className="bomben-section">
       <div className="topinfo">
-        {/* Spelläge (samma logik som poolens PlayRec-tänk): utan extern
-            subvention äter Bombens uttag edgen — rullpotten är hela caset. */}
         {data.rullpott != null && (data.rullpott > 0
-          ? <span className="playrec go"
-            title={`Rullpott ${kr(data.rullpott)} ligger kvar i potten från tidigare omgångar — extern subvention är det som kan lyfta Bomben över uttaget (~65 % återbetalning). OBS: Poisson-modellens EV är modellhärledd och ingår inte i CLV-facitet.`}>
-            omgången: rullpott — spela</span>
+          ? <span className="playrec thin"
+            title={`Bomben lämnar tillbaka ungefär 65 kr per 100 kr. Rullpotten på ${kr(data.rullpott)} lyfter det den här omgången, men modellen är inte prövad mot facit.`}>
+            Rullpott, spela litet</span>
           : <span className="playrec skip"
-            title="Bomben återbetalar ~65 % — utan rullpott äter uttaget edgen; Poisson-modellens EV är modellhärledd och ingår inte i CLV-facitet.">
-            omgången: avstå</span>)}
+            title="Bomben lämnar tillbaka ungefär 65 kr per 100 kr, och utan rullpott finns inget som väger upp det.">
+            Hoppa över</span>)}
         <span>Omsättning <b>{kr(data.turnover)}</b></span>
         <span>{data.match_count} matcher · tippa exakt resultat</span>
         {data.jackpot > 0 && <span className="jackpot">💰 <b>Jackpot {kr(data.jackpot)}</b></span>}
-        {!data.sharp_available && <span className="st-wait">⚠️ Pinnacle nere – ingen värdemodell, bara folkets streck</span>}
+        {!data.sharp_available && <span className="st-wait">⚠️ Jämförelseodds saknas, så bara folkets streck visas</span>}
       </div>
       <div className="bomben-intro">
         <span><b>Kvoten</b> visar modellens chans jämfört med folkets. Procentsiffran visar hur troligt resultatet faktiskt är.</span>
@@ -1363,7 +1362,7 @@ function BombenView({ draw, nonce }) {
           {showHelp ? 'Dölj förklaring ▲' : 'Så fungerar värdet ▼'}
         </button>
         {showHelp && <p className="hint">Bomben saknar SvS-odds, så värdet = vår <b>Poisson-målmodell</b>
-          {' '}(Pinnacles förväntade mål) mot <b>folkets resultatfördelning</b>. Grönt betyder att modellen
+          {' '}(marknadens förväntade mål) mot <b>folkets resultatfördelning</b>. Grönt betyder att modellen
           tror mer på resultatet än folket; rött betyder överspelat. Färgens styrka tar även hänsyn till faktisk
           sannolikhet, så ett extremt men nästan omöjligt resultat inte ser ut som ett huvudval. Modellen är
           sharp-ankrad men modell-härledd — använd som vägledning, inte facit.</p>}
@@ -1386,42 +1385,6 @@ function BombenView({ draw, nonce }) {
   )
 }
 
-// SPELLÄGE (2026-07-26, Samans "förbättra allt"): uttaget är 30–40 %, så
-// VILKA omgångar man spelar styr EV mer än radvalet. Ren syntes av befintliga
-// tal (prognostiserat spelvärde + PH5-domen) — ingen ny signal, inget facit.
-// Etiketten gäller OMGÅNGEN, aldrig kupongen bredvid den. Spelvärdet är
-// payout_ratio (en KONSTANT per produkt: 0,598/0,637/0,700) + jackpot/omsättning,
-// så utan extern subvention är utfallet alltid "avstå" — det är aritmetik, inte
-// en bedömning av raderna. En etikett som bara kan anta ett värde bär noll
-// information, så chipet visar i stället AVSTÅNDET till nästa tröskel: hur stor
-// jackpot som saknas. Prefixet säger "omgången" av samma skäl — den tittar inte
-// på ditt system, din EV eller κ.
-function PlayRec({ payouts, product, expandable = false }) {
-  const { sv, proj, level, gap } = playRecommendation(payouts)
-  const thirteen = product === 'stryktipset' || product === 'europatipset'
-  const label = level === 'go' ? 'jackpot — spela' : level === 'thin' ? 'tunt' : 'avstå'
-  const need = gap != null ? kompaktKr(gap) : null
-  const shortTip = `Gäller omgången (inte din kupong): spelvärde ${Math.round(sv * 100)} %`
-    + (need ? ` · saknar ${need} jackpot till ${sv >= 0.8 ? '100 %' : '80 %'}` : '')
-  const detailText = `Prognostiserat spelvärde ${Math.round(sv * 100)} % = återbetalning (${Math.round((payouts.payout_ratio || 0) * 100)} %) + jackpot / ${proj ? 'prognostiserad' : 'nuvarande'} omsättning.`
-    + (need ? ` Det krävs ${need} mer i jackpot för ${sv >= 0.8 ? 'spelläge (100 %)' : 'tunt läge (80 %)'}.` : '')
-    + ` Under 80 %: avstå eller spela symboliskt. 80–100 %: tunt, kräver +${payouts.hurdle != null ? `${Math.round(payouts.hurdle * 100)} %` : 'radvalsfördel'} mot fältet. ≥100 %: jackpot subventionerar fältet.`
-    + (thirteen
-      ? ' 13-matchsspel: ingen påvisad radvalsfördel (PH5) — spelvärdet är hela caset.'
-      : ' Topptipset: uppmätt radvalsfördel +7–15 pp mot folk-/favoritrad (PH5), men hög varians.')
-  return (
-    <span className="playrec-wrap" title={shortTip}>
-      <span className={`playrec ${level}`}>omgången: {label}</span>
-      {need && <span className="playrec-gap">{level === 'thin' ? 'spela' : 'tunt'} vid +{need}</span>}
-      {expandable && (
-        <details className="playrec-details">
-          <summary title="Visa förklaring av omgångens spelläge">?</summary>
-          <p className="hint">{detailText}</p>
-        </details>
-      )}
-    </span>)
-}
-
 // Byggstenar som appskalet (AppV3.jsx) använder
 /* ---------- Sorterbar tabell (UI-passet 2026-07-29) ----------
    EN delad komponent för Oddset-sidans listor — rubrikklick växlar
@@ -1440,6 +1403,6 @@ export {
   BombenView, OddsetView, Legend, Collection, LoadingState, EmptyState,
   ErrorState, ErrBoundary, STRATEGIES, STRATEGY_EV, BUDGET_STOPS,
   SYSTEM_BASE, SYSTEM_SVS, VARIANT, FAMILY, GAMES, kr, fmtClose, fmtFetched, timeAgo,
-  PlayRec, oddsetBestValue, SortableTable, useSortedRows,
+  SortableTable, useSortedRows,
   egnaRaderText, egnaRaderFilename, egnaRaderUrl,
 }
