@@ -313,7 +313,7 @@ backend/  Python 3.13 + FastAPI + httpx (venv i backend/.venv — INTE uv)
                       hämtar `refresh_for_build` omgångens linor FÖRE frysningens klocka
                       (5 min återanvändning, ≤ 40 anrop/12 s per varv). `build_totals`
                       (as-of, ≤ 90 min) är ENDA läsningen bygget får använda
-  app/vakt.py         DRIFTVAKTEN vakt-v5 (2026-10-01; `cli.py vakt`, launchd
+  app/vakt.py         DRIFTVAKTEN vakt-v6 (2026-10-01; `cli.py vakt`, launchd
                       `com.saman.spelkompisen.vakt` var 30:e min): källprov, jobb, append-only-
                       insamling, backendloggar, driftkopia mot GitHub, nattlig testsvit i
                       temporär worktree, disk, testkatalog och Oddsets delade identiteter
@@ -321,7 +321,8 @@ backend/  Python 3.13 + FastAPI + httpx (venv i backend/.venv — INTE uv)
                       utan Pinnacle 6 h före stopp trots kandidat, agentroll som fallerat två
                       gånger i rad, livespel orättat 3 h efter slut. vakt-v5 (2026-10-14): Sofascore ur
                       källprovet; ett tyst veckoprov (egen logg) säger bara till när den svarar
-                      igen. Ingen AI, inga källanrop, DB
+                      igen. vakt-v6 (2026-12-22): oddskälla som nekar minst hälften av
+                      hämtningarna för en liga på 6 h. Ingen AI, inga källanrop, DB
                       `mode=ro` (`Storage(read_only=True)`). Läget i `backend/data/vakt/vakt.json`;
                       `/api/health` visar fel/varningar som `product: "server"` ("Drift att se
                       över" på Idag), info-fynd under `vakt.notes`. Trösklar: `docs/vakt.md`.

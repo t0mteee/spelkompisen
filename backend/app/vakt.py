@@ -47,7 +47,8 @@ from .storage import DEFAULT_DB
 # v2 (2026-10-02): kända fel (KANDA_FEL). v3 (2026-10-04): H. Oddsets
 # matchidentitet (`check_identitet`). v4 (2026-10-13): I–K. v5 (2026-10-14):
 # Sofascore ur källprovet, L. veckoprovet säger till när Sofascore svarar igen.
-VERSION = "vakt-v5"
+# v6 (2026-12-22): M. Oddskällor som nekar enskilda ligor.
+VERSION = "vakt-v6"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = DEFAULT_DB.parent
 STATUS_DIR_ENV = "SPELKOMPISEN_VAKT_DIR"
@@ -1249,6 +1250,67 @@ def check_pinnacle_veckoprov(ctx: Ctx) -> list[dict]:
     return findings
 
 
+# ── M. Oddskällor som nekar enskilda ligor (2026-12-22) ──────────────────
+#
+# Smarkets nekade 28 % av kontrollerna i minst en månad (429, för många anrop)
+# utan att något larmade: källprovet gör ett enda anrop, och `oddset_health`
+# larmar först när en källa inte gett ETT lyckat svar på 90 min. De ligor som
+# hämtas sist nekades i varje varv medan de första gick bra. Därför räknas
+# felen per liga. Kärnkällorna är desamma som i `oddset_health`.
+ODDSKALLA_FONSTER_H = 6      # tolv basvarv
+ODDSKALLA_MIN_KONTROLLER = 6
+ODDSKALLA_FELANDEL = 0.5
+ODDSKALLA_NAMN = {"smarkets": "Smarkets", "sbobet": "SBOBET",
+                  "svenskaspel": "Svenska Spel", "expekt": "Expekt"}
+
+
+def check_oddskallor(ctx: Ctx) -> list[dict]:
+    from .oddset import LEAGUES
+    from .oddset_health import core_sources
+    kallor = core_sources()
+    liganamn = {lg["key"]: lg.get("name") or lg["key"] for lg in LEAGUES}
+    conn = _ro_connect(ctx.db_path)
+    try:
+        rows = conn.execute(
+            "SELECT source, league, COUNT(*), SUM(ok=0), MAX(CASE WHEN ok=0 THEN "
+            "checked_at END), MAX(CASE WHEN ok=1 THEN checked_at END) "
+            "FROM oddset_source_health_log WHERE scope != 'live' AND checked_at >= ? "
+            f"AND source IN ({','.join('?' * len(kallor))}) GROUP BY source, league",
+            (_iso(ctx.now - dt.timedelta(hours=ODDSKALLA_FONSTER_H)), *kallor)).fetchall()
+        nekade: dict[str, list[dict]] = {}
+        summor: dict[str, list[int]] = {}
+        for source, league, n, fel, senast_fel, senast_ok in rows:
+            summa = summor.setdefault(source, [0, 0])
+            summa[0] += n
+            summa[1] += fel
+            if n >= ODDSKALLA_MIN_KONTROLLER and fel / n >= ODDSKALLA_FELANDEL:
+                nekade.setdefault(source, []).append(
+                    {"liga": league, "kontroller": n, "fel": fel,
+                     "senast_fel": senast_fel, "senast_ok": senast_ok})
+        findings = []
+        for source, ligor in sorted(nekade.items()):
+            ligor.sort(key=lambda x: (-x["fel"] / x["kontroller"], x["liga"]))
+            varst = ligor[0]
+            orsak = conn.execute(
+                "SELECT error FROM oddset_source_health_log WHERE source=? AND league=? "
+                "AND checked_at=? AND ok=0", (source, varst["liga"], varst["senast_fel"])
+            ).fetchone()
+            text = ", ".join(f"{liganamn.get(x['liga'], x['liga'])} {x['fel']} av "
+                             f"{x['kontroller']}" for x in ligor[:5])
+            fler = f" och {len(ligor) - 5} till" if len(ligor) > 5 else ""
+            findings.append(_finding(
+                "warning", "kallor", "oddskalla_nekar", source,
+                f"{ODDSKALLA_NAMN.get(source, source)} nekar minst hälften av "
+                f"hämtningarna senaste {ODDSKALLA_FONSTER_H} h: {text}{fler}"
+                + (f" ({str(orsak[0])[:60]})" if orsak and orsak[0] else ""),
+                ligor=ligor))
+    finally:
+        conn.close()
+    ctx.summary["oddskallor"] = {source: f"{fel}/{n} misslyckade"
+                                 for source, (n, fel) in sorted(summor.items())}
+    return findings
+
+
 # ── körning ──────────────────────────────────────────────────────────────
 
 CHECKS: tuple[tuple[str, str, Callable[[Ctx], list[dict]]], ...] = (
@@ -1266,6 +1328,7 @@ CHECKS: tuple[tuple[str, str, Callable[[Ctx], list[dict]]], ...] = (
     ("livespel", "jobb", check_livespel),
     ("sofascore", "kallor", check_sofascore),
     ("pinnacle_veckoprov", "kallor", check_pinnacle_veckoprov),
+    ("oddskallor", "kallor", check_oddskallor),
 )
 
 

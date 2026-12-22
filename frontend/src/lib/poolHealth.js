@@ -20,6 +20,7 @@ const KIND_LABEL = {
   backup_not_pushed: 'backupen har inte nått GitHub',
   // Driftvakten
   kalla_nere: 'datakälla svarar inte',
+  oddskalla_nekar: 'oddskälla nekar vissa ligor',
   natverk_nere: 'serverns nät/DNS fallerar',
   kalltest_stale: 'källprovet har inte körts',
   jobb_ej_laddat: 'jobb är inte laddat',

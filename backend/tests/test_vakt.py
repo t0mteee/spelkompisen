@@ -763,6 +763,62 @@ class SofascoreVeckoprovTests(Base):
         self.assertNotIn("kand", fynd[0])
         self.assertNotIn("pinnacle", {k.get("key") for k in vakt.KANDA_FEL})
 
+class OddskallorTests(Base):
+    """M. En oddskälla som nekar enskilda ligor (Smarkets 429, 2026-12-22)."""
+    CHECKS = (("oddskallor", "kallor", vakt.check_oddskallor),)
+
+    def kontroller(self, source, league, utfall, scope="1x2", slut=None) -> None:
+        """En kontroll per halvtimme bakåt från `slut`; sista utfallet är nyast."""
+        slut = slut or self.NOW
+        store = Storage(self.data / "stryktips.db")
+        try:
+            for i, ok in enumerate(reversed(utfall)):
+                at = (slut - dt.timedelta(minutes=30 * i)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                store.conn.execute(
+                    "INSERT OR IGNORE INTO oddset_source_health_log "
+                    "(source, league, scope, checked_at, ok, event_count, error) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (source, league, scope, at, int(ok), 9 if ok else 0,
+                     None if ok else "Client error '429 Too Many Requests'"))
+            store.conn.commit()
+        finally:
+            store.close()
+
+    def fynd(self):
+        return self.run_vakt(self.CHECKS)["findings"]
+
+    def test_ligan_som_alltid_nekas_larmar_fast_kallan_svarar(self):
+        self.kontroller("smarkets", "premier_league", [True] * 12)
+        self.kontroller("smarkets", "ligue_1", [False] * 12)
+        self.kontroller("smarkets", "serie_a", [True, False] * 6)
+        fynd = self.fynd()
+        self.assertEqual([("oddskalla_nekar", "smarkets", "warning")],
+                         [(f["kind"], f["key"], f["level"]) for f in fynd])
+        self.assertEqual(["ligue_1", "serie_a"], [x["liga"] for x in fynd[0]["ligor"]])
+        self.assertIn("Smarkets nekar", fynd[0]["message"])
+        self.assertIn("429", fynd[0]["message"])
+        self.assertNotIn("ligue_1", fynd[0]["message"])   # liganamn, inte nyckel
+
+    def test_enstaka_fel_ar_tysta(self):
+        self.kontroller("smarkets", "ligue_1", [True] * 8 + [False] * 4)
+        self.kontroller("svenskaspel", "ligue_1", [False] * 3)   # för få kontroller
+        self.assertEqual([], self.fynd())
+
+    def test_larmet_slocknar_nar_kallan_svarar_igen(self):
+        self.kontroller("smarkets", "ligue_1", [False] * 12,
+                        slut=self.NOW - dt.timedelta(hours=4))
+        self.kontroller("smarkets", "ligue_1", [True] * 8)
+        self.assertEqual([], self.fynd())
+
+    def test_livekallor_och_referensbocker_raknas_inte(self):
+        self.kontroller("smarkets", "ligue_1", [False] * 12, scope="live")
+        self.kontroller("betfair_ex", "eliteserien", [False] * 12)
+        self.assertEqual([], self.fynd())
+
+    def test_kontrollen_ar_inkopplad(self):
+        self.assertIn(("oddskallor", "kallor", vakt.check_oddskallor), vakt.CHECKS)
+
+
 class DriftTests(Base):
     def runner(self, extra: dict | None = None) -> FakeRunner:
         base = {
