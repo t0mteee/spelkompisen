@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
@@ -25,6 +26,26 @@ class FakeRunner:
         if command[:1] == ["print-disabled"]:
             return 0, 'disabled services = { }', ""
         return 0, "", ""
+
+
+class ServerAddressTests(unittest.TestCase):
+    """Hemnätets adress bytte och bröt fjärrkontrollen (2026-12-22)."""
+
+    def test_fjarrkontrollen_anvander_tailscale_adressen_overallt(self):
+        mallar = TOOLS.parent / "backend" / "scripts"
+        for path in (TOOLS / "spelkompisen_menubar.py",
+                     TOOLS / "Serverkontroll.app/Contents/MacOS/Serverkontroll",
+                     mallar / "com.saman.spelkompisen.menubar.plist",
+                     mallar / "com.saman.spelkompisen.server-menubar.plist"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("100.106.151.124", text, path.name)
+            self.assertNotRegex(text, r"(//|\"|>)192\.168\.", path.name)
+
+    def test_ny_serveradress_godkanns_men_andrad_vardnyckel_nekas(self):
+        with mock.patch.object(tjanster.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            tjanster.ssh_runner("server", "saman", "nyckel")(["list"])
+        self.assertIn("StrictHostKeyChecking=accept-new", run.call_args.args[0])
 
 
 class ServiceCatalogTests(unittest.TestCase):

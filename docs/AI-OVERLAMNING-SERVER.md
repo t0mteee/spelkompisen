@@ -6,20 +6,22 @@
 > installerade, hur de fungerar, var deras data och loggar ligger och hur en AI
 > säkert tar över arbetet.
 >
-> Senast verifierad: **2026-08-11**. Maskin: `saman@192.168.50.100`.
+> Senast verifierad: **2026-08-11**. Maskin: `saman@100.106.151.124`
+> (Tailscale, adresserna uppdaterade 2026-12-22).
 > Versionsstyrt original:
 > `/Users/saman/spelkompisen/docs/AI-OVERLAMNING-SERVER.md`. En identisk
 > startkopia finns som `/Users/saman/AI-OVERLAMNING.md`.
 
 ## 1. Viktigast först
 
-Alla tre apparna är i produktion på denna MacBook och nås på hemnätet:
+Alla tre apparna är i produktion på denna MacBook och nås via Tailscale (på
+hemnätet även på `192.168.1.100` med samma portar):
 
 | Projekt | Adress | Kod | Databas | Tjänst |
 |---|---|---|---|---|
-| Spelkompisen | `http://192.168.50.100:5175` | `/Users/saman/spelkompisen` | `backend/data/stryktips.db` | flera `com.saman.spelkompisen.*` |
-| Chartervakt | `http://192.168.50.100:3100` | `/Users/saman/charter` | `chartervakt.db` | `com.saman.chartervakt` |
-| Bonusvakt/SAS | `http://192.168.50.100:3000` | `/Users/saman/sas` | `sas-monitor.db` | `com.saman.bonusvakt` |
+| Spelkompisen | `http://100.106.151.124:5175` | `/Users/saman/spelkompisen` | `backend/data/stryktips.db` | flera `com.saman.spelkompisen.*` |
+| Chartervakt | `http://100.106.151.124:3100` | `/Users/saman/charter` | `chartervakt.db` | `com.saman.chartervakt` |
+| Bonusvakt/SAS | `http://100.106.151.124:3000` | `/Users/saman/sas` | `sas-monitor.db` | `com.saman.bonusvakt` |
 
 Snabb kontroll:
 
@@ -55,7 +57,8 @@ Viktiga skyddsregler:
 - MacBook Pro 2018, Intel x86_64, 2,2 GHz i7, 16 GB RAM, 256 GB disk.
 - macOS 15.7.9 vid senaste verifieringen.
 - Driftskonto: `saman`, UID 501.
-- LAN-adress: `192.168.50.100`, för närvarande utdelad via DHCP.
+- Tailscale-adress: `100.106.151.124`. LAN-adress: `192.168.1.100`, utdelad via
+  DHCP (var `192.168.50.100` fram till ett nätbyte före 2026-12-22).
 - Chrome finns i
   `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
 - Command Line Tools är installerade.
@@ -514,9 +517,9 @@ bevakningarna.
   - `/Users/saman/sas/server-launchd.out.log`
   - `/Users/saman/sas/server-launchd.err.log`
 
-LaunchAgenten överstyr tills vidare `PUBLIC_URL` till
-`http://192.168.50.100:3000`. MacBooken saknade Tailscale vid senaste kontroll,
-så appen och pushlänkarna fungerar på hemnätet men inte utanför det.
+`PUBLIC_URL` i `bonusvakt.env` är Tailscale-adressen
+`http://100.106.151.124:3000`, så pushlänkarna fungerar hemma och borta när
+telefonen har Tailscale på.
 
 Viktiga koddelar:
 
@@ -687,12 +690,10 @@ hela mappen slentrianmässigt; det finns hemligheter och runtime-data.
 
 - Alla webbgränssnitt är avsedda för privat LAN/Tailscale. De saknar den
   autentisering som krävs för publik internetexponering.
-- Tailscale var inte installerat vid senaste verifieringen. När det
-  installeras: uppdatera Bonusvakts `PUBLIC_URL` till den nya datorns privata
-  Tailscale-adress och kontrollera pushlänkar från mobilnät. Publicera inga
-  portar i routern.
-- Reservera `192.168.50.100` för MacBookens nätverkskort i routern. Annars kan
-  DHCP byta adress och bryta mobilgenvägar, plist-konfiguration och menyrad.
+- Tailscale är installerat. Serverkontroll, pushlänkar och bokmärken ska
+  använda Tailscale-adressen. Publicera inga portar i routern.
+- LAN-adressen delas ut via DHCP och har redan bytts en gång. Lägg den inte i
+  konfiguration.
 - Miljöfiler och notifieringskanaler är hemligheter. Vid diagnostik, rapportera
   endast om en variabel finns och om kanalen är aktiv — aldrig dess värde.
 - SAS partnersökning är kontobunden och rate-limitad. Automatisera inte
@@ -704,9 +705,8 @@ hela mappen slentrianmässigt; det finns hemligheter och runtime-data.
 
 Prioriterad driftlista, inte ett tillstånd att göra allt automatiskt:
 
-1. Reservera LAN-adressen `192.168.50.100` i routern.
-2. Installera Tailscale om Saman vill nå apparna utanför hemmet; uppdatera
-   därefter `PUBLIC_URL` och mobilgenvägar.
+1. Reservera LAN-adressen `192.168.1.100` i routern (bara om den ska användas).
+2. Klart: Tailscale är installerat och `PUBLIC_URL` uppdaterad.
 3. Bestäm om LaunchAgents ska ersättas med systemtjänster för drift före
    användarinloggning. Det kräver lokal administratörsbehörighet och noggrann
    testning av Aqua-beroendena för menyrad/Chrome.

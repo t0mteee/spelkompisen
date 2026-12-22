@@ -251,6 +251,9 @@ def ssh_runner(host: str, user: str, key: str) -> Runner:
                 [
                     "/usr/bin/ssh", "-i", key,
                     "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
+                    # En ny adress till servern godkänns första gången; en
+                    # ändrad värdnyckel nekas fortfarande.
+                    "-o", "StrictHostKeyChecking=accept-new",
                     f"{user}@{host}", remote,
                 ],
                 capture_output=True, text=True, timeout=40,

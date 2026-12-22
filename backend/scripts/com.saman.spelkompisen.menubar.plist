@@ -17,13 +17,13 @@
     <key>EnvironmentVariables</key>
     <dict>
         <key>SPELKOMPISEN_SERVER_URL</key>
-        <string>http://192.168.50.100:5175</string>
+        <string>http://100.106.151.124:5175</string>
         <key>CHARTERVAKT_SERVER_URL</key>
-        <string>http://192.168.50.100:3100</string>
+        <string>http://100.106.151.124:3100</string>
         <key>BONUSVAKT_SERVER_URL</key>
-        <string>http://192.168.50.100:3000</string>
+        <string>http://100.106.151.124:3000</string>
         <key>SPELKOMPISEN_SERVER_HOST</key>
-        <string>192.168.50.100</string>
+        <string>100.106.151.124</string>
         <key>SPELKOMPISEN_SERVER_USER</key>
         <string>saman</string>
         <key>SPELKOMPISEN_SERVER_SSH_KEY</key>

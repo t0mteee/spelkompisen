@@ -339,7 +339,7 @@ värd, port 5176. Bas med sökväg/hash ignoreras; ogiltig bas ger ingen länk.
 **Telefonen behöver Tailscale påslaget**, hemma som borta (hemma går trafiken
 direkt över LAN ändå). Tailscale-IP:n valdes framför MagicDNS-namnet
 (`macbook-pro-server.tail71ffdc.ts.net`) eftersom den inte kräver att iOS-appen
-använder Tailscales DNS. Utan Tailscale hemma fungerar `http://192.168.50.100:5175/#/beslut`
+använder Tailscales DNS. Utan Tailscale hemma fungerar `http://192.168.1.100:5175/#/beslut`
 för hand. `cli.py spelai-testnotis [inkorgs-id]` skickar en testnotis med
 beslutssidans länk och bokför provet i journalen (`spelai_event` kind
 `notis_test`, med `lank`, `bas` och `skickad`).

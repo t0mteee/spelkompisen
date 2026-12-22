@@ -96,17 +96,20 @@ full omstart måste `saman` tills vidare logga in på MacBooken innan de startar
 Före skarp, obemannad drift bör de flyttas till systemtjänster som körs som
 användaren `saman`, vilket kräver en enda lokal administratörsgodkänning.
 
-På samma wifi öppnas appen på:
+Adresserna är sedan 2026-12-22 serverns Tailscale-adress, som inte ändras när
+hemnätet gör det (telefonen och datorn behöver Tailscale på). På samma wifi
+fungerar även `192.168.1.100` med samma portar. Den gamla adressen
+`192.168.50.100` är död. Appen öppnas på:
 
-`http://192.168.50.100:5175`
+`http://100.106.151.124:5175`
 
 Chartervakt öppnas på:
 
-`http://192.168.50.100:3100`
+`http://100.106.151.124:3100`
 
 Bonusvakt öppnas på:
 
-`http://192.168.50.100:3000`
+`http://100.106.151.124:3000`
 
 Serverkontrollen finns i `tools/spelkompisen_menubar.py`. MacBook-servern kör
 den kontinuerligt med en lokal tjänstestack-ikon. Huvuddatorn har i stället
@@ -197,8 +200,9 @@ distribution till MacBooken.
 
 ## Kvar för helt obemannad drift
 
-1. Reservera `192.168.50.100` för MacBooken i routerns DHCP-inställningar;
-   adressen delas just nu ut via DHCP och är alltså inte garanterad.
+1. Reservera `192.168.1.100` för MacBooken i routerns DHCP-inställningar om
+   hemnätsadressen ska användas; den bytte från `192.168.50.100` före
+   2026-12-22. Serverkontroll och länkarna använder Tailscale-adressen.
 2. LaunchAgents kräver fortfarande att `saman` är inloggad efter en full
    omstart. Före helt obemannad drift bör de flyttas till systemtjänster som
    kör som `saman`; det kräver ett lokalt administratörsgodkännande.

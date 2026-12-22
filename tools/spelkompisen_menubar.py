@@ -18,10 +18,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import spelkompisen_tjanster as tjanster  # noqa: E402
 
 
-SERVER_URL = os.environ.get("SPELKOMPISEN_SERVER_URL", "http://192.168.50.100:5175")
-CHARTER_URL = os.environ.get("CHARTERVAKT_SERVER_URL", "http://192.168.50.100:3100")
-BONUS_URL = os.environ.get("BONUSVAKT_SERVER_URL", "http://192.168.50.100:3000")
-SERVER_HOST = os.environ.get("SPELKOMPISEN_SERVER_HOST", "192.168.50.100")
+# Serverns Tailscale-adress (2026-12-22): hemnätets adress bytte från
+# 192.168.50.100 till 192.168.1.100 och bröt fjärrkontrollen. Tailscale-adressen
+# följer datorn, hemma som borta, men kräver Tailscale på den dator som kör appen.
+SERVER_URL = os.environ.get("SPELKOMPISEN_SERVER_URL", "http://100.106.151.124:5175")
+CHARTER_URL = os.environ.get("CHARTERVAKT_SERVER_URL", "http://100.106.151.124:3100")
+BONUS_URL = os.environ.get("BONUSVAKT_SERVER_URL", "http://100.106.151.124:3000")
+SERVER_HOST = os.environ.get("SPELKOMPISEN_SERVER_HOST", "100.106.151.124")
 SERVER_USER = os.environ.get("SPELKOMPISEN_SERVER_USER", "saman")
 LOCAL_MODE = os.environ.get("SPELKOMPISEN_MONITOR_LOCAL") == "1"
 SSH_KEY = os.path.expanduser(os.environ.get(
