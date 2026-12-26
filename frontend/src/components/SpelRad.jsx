@@ -1,5 +1,5 @@
-// Spelrådet per omgång (backend/app/pool_rad.py): spela, spela litet, hoppa
-// över eller vänta. Gäller omgången med din vanliga insats, inte kupongen.
+// Spelrådet per omgång (backend/app/pool_rad.py): spela, spela litet, för nöjes
+// skull, hoppa över eller vänta. Gäller omgången med din vanliga insats, inte kupongen.
 import { RAD_TONE, promiseNumbers } from '../lib/spelrad.js'
 
 export function SpelRadChip({ rad }) {

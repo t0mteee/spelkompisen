@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { oneIn, pct1, promiseNumbers } from './spelrad.js'
+import { RAD_TONE, oneIn, pct1, promiseNumbers, radHint } from './spelrad.js'
 
 const prognos = { p_full: 0.268, typical_win: 520, low_win: 200, high_win: 900, per_100: 94.4 }
 const history = { rounds: [3569, 765], per_100: [83, 96], utan_topp3: [78, 87] }
@@ -27,4 +27,14 @@ test('de tre siffrorna: historiken visas utan de tre bästa omgångarna', () => 
 test('utan prognos eller historik visas inget påhittat', () => {
   assert.equal(promiseNumbers(null, history, 8), null)
   assert.equal(promiseNumbers(prognos, null, 8).past, null)
+})
+
+test('en jackpot som lyfter omgången syns bredvid rådet', () => {
+  const rad = { level: 'noje', prognos: { per_100: 68.4 }, jackpot_lift: true, round_value: 85.2, normal_value: 59.8 }
+  assert.equal(radHint(rad), 'väntat 68 kr per 100 kr · jackpot: omgången värd 85 kr per 100 kr, vanligt 60')
+  assert.equal(radHint({ ...rad, level: 'vanta' }), 'jackpot: omgången värd 85 kr per 100 kr, vanligt 60')
+  assert.equal(radHint({ level: 'avsta', prognos: { per_100: 50 }, jackpot_lift: false }), 'väntat 50 kr per 100 kr')
+  assert.equal(radHint({ level: 'vanta', prognos: { per_100: 50 } }), 'rådet kommer sista dygnet')
+  assert.equal(radHint({ level: 'saknas' }), null)
+  assert.equal(RAD_TONE.noje, 'thin')
 })

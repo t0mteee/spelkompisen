@@ -32,6 +32,7 @@ import { valueWeightFor, visibleSystemTypes, restoredSysType } from './lib/build
 import { anchorName, bestValue, MAX_VALUE_ODDS } from './lib/oddsetValue.js'
 import { setNerd, useNerd } from './lib/nerd.js'
 import { SpelRadCard, SpelRadChip } from './components/SpelRad.jsx'
+import { radHint } from './lib/spelrad.js'
 import { useSpelRad } from './lib/useSpelRad.js'
 import { MandagCard } from './historik/Mandag.jsx'
 
@@ -74,9 +75,7 @@ function StopRad({ product, draw }) {
   return (
     <span className="v3stoprad" title={rad.text}>
       <SpelRadChip rad={rad} />
-      {rad.prognos && rad.level !== 'vanta'
-        ? <span className="v3hint">väntat {Math.round(rad.prognos.per_100)} kr per 100 kr</span>
-        : rad.level === 'vanta' && <span className="v3hint">rådet kommer sista dygnet</span>}
+      {radHint(rad) && <span className="v3hint">{radHint(rad)}</span>}
     </span>
   )
 }

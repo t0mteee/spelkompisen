@@ -35,6 +35,14 @@ fortfarande gäller om inget annat står här).
   (`oddskalla_nekar`). Värdeflaggor för de ligorna i perioden bygger på färre ankarpriser;
   inget är bakfyllt.
 
+**Nytt 2026-12-26 (Saman: "Hur kan den säga hoppa över för morgondagens stryktips?"):**
+- **Slutomsättningen följer takten sista dygnet** (tp3, `_turnover_forecast` i `app/main.py`).
+  Den gamla medianen låg 27 % för lågt på jackpotomgångar. Gäller appen, rådet och frysningarna.
+- **Spelrådet `poolrad-v2`** visar omgångens värde mot en vanlig vecka och säger "För nöjes
+  skull" när en jackpot lyfter omgången minst 20 kr per 100.
+- **Nytt testsystem `x5-b512-djarvare`** (värdevikt 0,85) på Stryk/Europa, sju system där nu.
+  Standardkupongen är oförändrad. Underlag i `docs/poolmodell-x5.md`.
+
 **Mäts nu:** x5 löfte mot utfall (bedöms från 30 omgångar), kryssen (från 100 matcher),
 slutstrecksprognosen, jackpotregeln och spelrådens nivåer. Allt läses i måndagsrundan.
 

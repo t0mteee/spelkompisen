@@ -18,7 +18,7 @@ from .storage import Storage
 # Ordningen är katalogens ordning: det man följer först överst.
 CATALOG: tuple[dict, ...] = (
     {"id": "standard", "title": "Standardjämförelsen", "icon": "📋", "kind": "ph3",
-     "purpose": "Håller poolmodell x5 det den lovar? Fyra system på Topptipset och sex på "
+     "purpose": "Håller poolmodell x5 det den lovar? Fyra system på Topptipset och sju på "
                 "Stryk- och Europatipset fryses före varje spelstopp. Facit läses i måndagsrundan.",
      "doc": "docs/poolmodell-x5.md", "coupons": "benchmark"},
     {"id": "ph5", "title": "5 000-testet", "icon": "🧪", "kind": "research",

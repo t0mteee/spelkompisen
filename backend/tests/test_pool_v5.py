@@ -148,6 +148,36 @@ class AdviceTests(unittest.TestCase):
         self.assertEqual(("vanta", True), (out["level"], out["preliminary"]))
         self.assertIn(out["leaning"], ("spela", "litet", "avsta"))
 
+    def test_stor_jackpot_ger_for_nojes_skull_i_stallet_for_hoppa_over(self):
+        fair = [(55, 27, 21), (39, 30, 33)]
+        plain = pool_rad.advise(analysis(13, streck=fair), PLAN13, 30e6, now=NOW)
+        self.assertEqual(("avsta", False), (plain["level"], plain["jackpot_lift"]))
+        self.assertEqual((59.8, 59.8), (plain["round_value"], plain["normal_value"]))
+        # 26 Mkr av 51 Mkr omsättning: 51 + 33,8 kr per 100 kr till hela fältet.
+        out = pool_rad.advise(analysis(13, streck=fair), PLAN13, 51e6, 26e6, now=NOW)
+        self.assertEqual(("noje", "För nöjes skull"), (out["level"], out["label"]))
+        self.assertAlmostEqual(84.8, out["round_value"], places=1)
+        self.assertIn("85 kr tillbaka per 100 kr, mot 60 en vanlig vecka", out["text"])
+        self.assertIn("förlora i längden", out["text"])
+        # En liten jackpot lyfter inte omgången tillräckligt för att nämnas.
+        small = pool_rad.advise(analysis(13, streck=fair), PLAN13, 30e6, 12e6, now=NOW)
+        self.assertEqual("avsta", small["level"])
+        early = pool_rad.advise(analysis(13, minutes=3000, streck=fair), PLAN13, 51e6, 26e6, now=NOW)
+        self.assertEqual(("vanta", "noje"), (early["level"], early["leaning"]))
+        self.assertIn("vanlig vecka", early["text"])
+
+    def test_djarvare_kupong_har_lagre_chans_och_hogre_vantat(self):
+        from app import pool_system_ledger as psl
+        bold = next(c for c in psl.X5_CONFIGS_13 if c["key"] == "x5-b512-djarvare")
+        base = next(c for c in psl.X5_CONFIGS_13 if c["key"] == "x5-b512")
+        self.assertEqual((512.0, 0.85), (bold["budget"], bold["value_weight"]))
+        prepared = pool_v5.prepare(analysis(13), 20)
+        prepared.turnover = 51e6
+        a, b = (pool_v5.build_system(prepared, "medel", c["budget"], PLAN13, 26e6,
+                                     value_weight=c["value_weight"]).prognos for c in (base, bold))
+        self.assertLess(b["p_full"], a["p_full"])
+        self.assertGreater(b["per_100"], a["per_100"])
+
     def test_for_manga_matcher_utan_odds_bedoms_inte(self):
         a = analysis()
         for match in a.matches[:3]:

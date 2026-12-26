@@ -825,6 +825,8 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   dolda men byggs av backend för historikens skull.
 - **Spelrådet** (`app/pool_rad.py`, `GET /api/pool/rad`): spela, spela litet, hoppa över,
   eller vänta när det är mer än ett dygn kvar. 13 matcher får aldrig mer än "spela litet".
+  **poolrad-v2 (2026-12-26):** lyfter jackpotten omgångens värde minst 20 kr per 100 över en
+  vanlig vecka blir "hoppa över" i stället "för nöjes skull" (`JACKPOT_LIFT`, `round_value`).
   "Spela" betyder historiskt ungefär jämnt ut. Skriv aldrig att det är lönsamt.
 - **Tre siffror per förslag** (`components/SpelRad.jsx`): chans till full pott, typisk vinst
   och vad liknande system gett per 100 kr UTAN de tre bästa omgångarna. Historiken gäller
@@ -842,11 +844,15 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   24h-skiftet (≥3,5 pp markant, ≥6 pp stark). `movement_with_steam` är delade helpern.
 - Bomben: kolumn-baserad byggare (rader = manuell ifyllnad = fil = kostnad), Poisson-modell,
   hålls utanför CLV-facitet (modell-härledd). INGEN exakt-rad-reducering.
-- Projicerad slutomsättning: `_projected_turnover`, metod **tp2 sedan 2026-09-24T19:51:01Z** — SANN
+- Projicerad slutomsättning: `_turnover_forecast` (`_projected_turnover` ger bara värdet), metod
+  **tp3 sedan 2026-12-26**: sista dygnet TAKTEN (`_pace_projection`: omsättningen nu × medianen av
+  hur mycket de 8 senaste omgångarna med samma dagtyp och stopptid vuxit från samma tid före
+  stopp, ur `pool_draw_snapshot`). Längre bort, eller utan minst 4 omgångar med avläsning, gäller
+  tp2:s median (`_median_turnover`): SANN
   median (tp1 tog det övre mittvärdet) ur LOKALA `pool_draw_settlement`, med läget valt
   per produkt av en rullande backtest mellan samma spelstoppsveckodag (8), samma dagtyp
   vardag/helg (8) och senaste 6 oavsett dag. Veckodagen räknas i svensk tid, och cachen
-  bär metodversionen (`finalturn_<produkt>:tp2:wd<N>`). Jackpotläget prövas först vid
+  bär metodversionen (`finalturn_<produkt>:tp3:wd<N>`). Jackpotläget prövas först vid
   `JACKPOT_MODEL_MIN_N`. EV-/färgsystem räknar mot
   prognosen; EV mot dagens omsättning är glädjesiffror. **Byggaren (`systemStats`) värderar
   alltid mot prognosen, kupongen (`couponStats`) mot LIVE tills användaren trycker

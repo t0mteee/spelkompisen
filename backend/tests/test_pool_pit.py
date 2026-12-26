@@ -524,7 +524,7 @@ class SystemLedgerTests(unittest.TestCase):
         keys = [b["key"] for b in all_benches]
         self.assertEqual(len(keys), len(set(keys)))
         self.assertEqual(1, sum(b["primary"] for b in all_benches))
-        self.assertEqual(7, len(pool_system_ledger.X5_CONFIGS))
+        self.assertEqual(8, len(pool_system_ledger.X5_CONFIGS))
         self.assertEqual(12, len(pool_system_ledger.BENCHMARKS))
         self.assertEqual(3, len(pool_system_ledger.BENCHMARKS_V3))
         self.assertEqual(3, len(pool_system_ledger.BENCHMARKS_V4))
@@ -1301,7 +1301,7 @@ class StadningTests(unittest.TestCase):
         eight = [b["key"] for b in pool_system_ledger.benchmarks_for("topptipset")]
         thirteen = [b["key"] for b in pool_system_ledger.benchmarks_for("stryktipset")]
         self.assertEqual(["x5-b256", "x5-b512", "x5-b256-sakrare", "x4-b256-medel"], eight)
-        self.assertEqual(["x5-b256", "x5-b512", "x5-b5000", "x5-b5000-sakrare",
+        self.assertEqual(["x5-b256", "x5-b512", "x5-b512-djarvare", "x5-b5000", "x5-b5000-sakrare",
                           "x5-b20000", "x5-b39366"], thirteen)
         self.assertFalse(pool_system_ledger.HIDDEN_KEYS)
         for product in ("topptipset", "stryktipset"):

@@ -54,7 +54,7 @@ sviter, röda kort och inbördes möten tillförde inget utöver oddsen (23 000�
 matcher). Dålig poängform var svagt undervärderad, men för lite för att täcka
 marginalen. Oddsrörelsen fram till stängning är värd mycket. Därför byggs kupongen sent.
 
-## Spelråden (`poolrad-v1`)
+## Spelråden (`poolrad-v2`)
 
 Rådet bygger på en siffra: vad modellen väntar sig tillbaka per 100 kr på 256 kr
 (Topptipset) eller 512 kr (Stryk/Europa).
@@ -72,6 +72,54 @@ följer upp dem.
 
 Mer än ett dygn före stopp blir rådet "Vänta", eftersom strecken då säger för lite.
 
+**Jackpot (v2, 2026-12-26).** Rådet visar också vad hela omgången är värd: potterna delat med
+väntad slutomsättning, alltså vad snittspelaren får tillbaka per 100 kr. En vanlig vecka är
+det 60 på Stryktipset och 64 på Europatipset. Lyfter jackpotten det med minst 20 kr säger
+rådet "För nöjes skull" där det annars hade stått "Hoppa över". Trösklarna för vår egen
+kupong är orörda, och måndagsrundan följer dem som förut. Det hände 3 av 22
+Stryktipsomgångar 25 juli–19 december.
+
+## Slutomsättningen (tp3, 2026-12-26)
+
+En jackpot delas av alla som spelar, så rådet står och faller med slutomsättningen. Fram till
+2026-12-26 var den medianen av tidigare omgångar, och appen räknade med 31 Mkr på omgång 4985
+när försäljningen redan pekade mot omkring 50. Sista dygnet gäller nu takten: omsättningen nu
+× medianen av hur mycket jämförbara omgångar vuxit från samma tid före stopp (samma dagtyp och
+stopptid, 8 senaste). Medianfel i rullande backtest, gamla metoden → takten:
+
+| Före stopp | Stryktipset | Europatipset | Topptipset |
+|---|---|---|---|
+| 24 timmar | 19 → 9 % | 17 → 13 % | 67 → 40 % |
+| 3 timmar | 19 → 4 % | 18 → 7 % | 53 → 18 % |
+| 20 minuter | 19 → 1 % | 18 → 3 % | 25 → 6 % |
+
+På de åtta omgångarna med minst 12 Mkr i jackpot låg den gamla metoden 27 % för lågt tolv timmar
+före stopp, takten 10 %. Underlaget är 17, 38 och omkring 255 omgångar. Takten läser bara
+försäljningen, aldrig jackpotbeloppet, så grinden `JACKPOT_MODEL_MIN_N` är orörd. Frysningarna
+använder samma prognos, så deras värderingsomsättning byter metod vid driftsättningen, precis
+som när tp2 infördes.
+
+## Radvalet är för försiktigt på 13 matcher (`x5-b512-djarvare`)
+
+Med k = 0,5 väljer 512-systemet rader som är mer streckade än sin chans. På omgång 4985 var
+en sådan rad värd 62 kr per 100 på toppnivån, mot 75 för en genomsnittlig rad i fältet. Radvalet
+ändras inte heller av jackpotten: en större pott höjer alla raders värde lika mycket.
+
+Med k = 0,3 (värdevikt 0,85) blir raderna lika streckade som sin chans. Räknat på samma omgång
+vid 50 Mkr omsättning: väntat 95 i stället för 69 per 100 kr, men 0,5 i stället för 1,5 % chans
+till 13 rätt. Omspel med samma radval:
+
+| Omspel | 13 rätt, fick / väntat | Per 100 kr, k = 0,3 | Per 100 kr, k = 0,5 |
+|---|---|---|---|
+| 512 rader, tidiga odds (791 omg.) | 7 / 8,6 | 79 (38 utan topp 3) | 60 (33) |
+| 5 000 rader, tidiga odds (791 omg.) | 43 / 43,3 | 118 (70) | 72 (61) |
+| 5 000 rader, stängningsodds (329 omg.) | 9 / 8,3 | 135 (92) | 121 (81) |
+| 20 000 rader, tidiga odds (791 omg.) | 91 / 109,5 | 79 (60) | 78 (65) |
+
+Chansen stämmer med utfallet, men skillnaden i kronor ligger inom slumpen. Därför är k = 0,3 ett
+testsystem och inte standard. Vid 512 rader väntas en full pott på omkring 190 omgångar, så
+svaret kommer från måndagsrundans omspel och de lägre vinstnivåerna, inte från fullträffarna.
+
 ## Testsystemen
 
 | Nyckel | Spel | Vad |
@@ -80,6 +128,7 @@ Mer än ett dygn före stopp blir rådet "Vänta", eftersom strecken då säger 
 | `x5-b512` | alla | dubbel insats |
 | `x5-b256-sakrare` | Topptipset | värdevikt 0,5 |
 | `x4-b256-medel` | Topptipset | gamla modellen, referens |
+| `x5-b512-djarvare` | Stryk/Europa | värdevikt 0,85, från 2026-12-26 |
 | `x5-b5000`, `x5-b5000-sakrare` | Stryk/Europa | andelsspel |
 | `x5-b20000`, `x5-b39366` | Stryk/Europa | andelsspel, max |
 

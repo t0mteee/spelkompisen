@@ -2,7 +2,19 @@
 // Ren logik utan React. Nivåerna sätts i backend/app/pool_rad.py.
 import { kr } from './format.js'
 
-export const RAD_TONE = { spela: 'go', litet: 'thin', avsta: 'skip', vanta: 'wait', saknas: 'wait' }
+export const RAD_TONE = { spela: 'go', litet: 'thin', noje: 'thin', avsta: 'skip', vanta: 'wait', saknas: 'wait' }
+
+// Raden under rådet på Idag. En jackpot som lyfter omgången visas med vad
+// snittspelaren väntas få, eftersom det är den som gör omgången ovanlig.
+export function radHint(rad) {
+  if (!rad) return null
+  const jackpot = rad.jackpot_lift && rad.round_value != null
+    ? `jackpot: omgången värd ${Math.round(rad.round_value)} kr per 100 kr, vanligt ${Math.round(rad.normal_value)}` : null
+  if (rad.level === 'vanta') return jackpot || 'rådet kommer sista dygnet'
+  if (!rad.prognos) return null
+  const own = `väntat ${Math.round(rad.prognos.per_100)} kr per 100 kr`
+  return jackpot ? `${own} · ${jackpot}` : own
+}
 
 export const pct1 = (p) => {
   const v = 100 * (p || 0)

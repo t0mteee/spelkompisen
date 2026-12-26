@@ -14,6 +14,12 @@ inte vinst, och bygger på få fullträffar. Måndagsrundan följer facit.
 
 Trettonmatchsspelen får aldrig mer än "spela litet": med några hundra rader är
 chansen till full pott runt en procent, hur bra omgången än är.
+
+poolrad-v2 (2026-12-26): en stor jackpot gör omgången klart bättre än en vanlig
+vecka även när vår kupong väntas förlora. Då säger rådet det, som "för nöjes
+skull", i stället för samma "hoppa över" som en vanlig lördag. `round_value` är
+vad hela fältet får tillbaka per 100 kr (potterna delat med omsättningen), alltså
+snittspelarens väntade återbetalning. Trösklarna för vår egen kupong är orörda.
 """
 from __future__ import annotations
 
@@ -23,12 +29,15 @@ from typing import Optional
 
 from . import pool_v5
 
-VERSION = "poolrad-v1"
+VERSION = "poolrad-v2"
 PLAY_PER_100 = 105.0
 SMALL_PER_100 = 90.0
 STANDARD_BUDGET = {"8": 256.0, "13": 512.0}
 PRELIMINARY_MIN = 24 * 60
 BUILD_WINDOW_MIN = 60
+# Så många kronor per 100 måste jackpotten lyfta omgången för "för nöjes skull".
+# 25 juli–19 december 2026 nådde 3 av 22 Stryktipsomgångar dit (jackpot 12 till 34 Mkr).
+JACKPOT_LIFT = 20.0
 
 LEVEL_HISTORY = {"spela": {"per_100": 105, "rounds": 485},
                  "litet": {"per_100": 94, "rounds": 677},
@@ -37,6 +46,7 @@ LEVEL_HISTORY = {"spela": {"per_100": 105, "rounds": 485},
 LEVELS = {
     "spela": "Spela",
     "litet": "Spela litet",
+    "noje": "För nöjes skull",
     "avsta": "Hoppa över",
     "vanta": "Vänta",
     "saknas": "Går inte att bedöma än",
@@ -86,6 +96,21 @@ def level_for(per_100: Optional[float], fam: str) -> str:
     return "avsta"
 
 
+def round_values(plan: Optional[dict], turnover: float,
+                 jackpot: float = 0.0) -> tuple[Optional[float], Optional[float]]:
+    """(omgångens värde, en vanlig veckas värde) i kronor per 100 kr för fältet."""
+    if not plan or turnover <= 0:
+        return None, None
+    from .builder import _prize_pools
+    return (100.0 * sum(_prize_pools(turnover, plan, jackpot).values()) / turnover,
+            100.0 * plan["ratio"] * sum(plan["splits"].values()))
+
+
+def _jackpot_text(value: float, normal: float) -> str:
+    return (f"Jackpoten gör omgången bättre än vanligt: snittspelaren väntas få {value:.0f} kr "
+            f"tillbaka per 100 kr, mot {normal:.0f} en vanlig vecka")
+
+
 def _text(level: str, forecast: Optional[dict], fam: str, jackpot: float) -> str:
     if level == "saknas" or not forecast:
         return "Odds eller omsättning saknas för omgången."
@@ -122,19 +147,33 @@ def advise(analysis, plan: Optional[dict], turnover: float, jackpot: float = 0.0
         prepared.turnover = turnover
         forecast = pool_v5.build_system(
             prepared, "medel", budget, plan, jackpot, row_price).prognos
-    level = leaning = level_for(forecast["per_100"] if forecast else None, fam)
+    level = level_for(forecast["per_100"] if forecast else None, fam)
     text = _text(level, forecast, fam, jackpot)
+    value, normal = round_values(plan, turnover, jackpot)
+    lifted = fam == "13" and value is not None and value - normal >= JACKPOT_LIFT
+    if lifted and level == "avsta":
+        level = "noje"
+        chance = f"{100.0 * forecast['p_full']:.1f}".replace(".", ",")
+        text = (f"{_jackpot_text(value, normal)}. Vår kupong väntas ge "
+                f"{forecast['per_100']:.0f} kr, så räkna med att förlora i längden och håll "
+                f"insatsen liten. Chans till 13 rätt med 512 kr: {chance} %.")
+    leaning = level
     preliminary = minutes > PRELIMINARY_MIN
     if preliminary and level != "saknas":
         # Strecken säger nästan ingenting flera dygn i förväg (docs/poolmodell-x5.md).
         level = "vanta"
         text = ("Strecken går inte att lita på förrän sista dygnet. Just nu lutar det åt "
                 f"\u201d{LEVELS[leaning].lower()}\u201d.")
+        if lifted:
+            text += f" {_jackpot_text(value, normal)}."
     return {
         "version": VERSION, "model_version": pool_v5.MODEL_VERSION,
         "product": analysis.product, "draw_number": analysis.draw_number,
         "level": level, "label": LEVELS[level], "leaning": leaning, "text": text,
         "unpriced": unpriced,
+        "round_value": round(value, 1) if value is not None else None,
+        "normal_value": round(normal, 1) if normal is not None else None,
+        "jackpot_lift": lifted,
         "budget": budget, "minutes_left": round(minutes),
         "preliminary": preliminary,
         "build_now": 0 < minutes <= BUILD_WINDOW_MIN,

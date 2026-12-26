@@ -197,6 +197,10 @@ X5_BASE = (_x5(256, label="256 rader", primary=True), _x5(512, label="512 rader"
 X5_CONFIGS_8 = (*X5_BASE,
                 _x5(256, suffix="-sakrare", value_weight=0.5, label="256 rader, säkrare"))
 X5_CONFIGS_13 = (*X5_BASE,
+                 # 2026-12-26: 512 rader som ger mer plats åt rader folket inte
+                 # spelar (k = 0,3). Standardens k = 0,5 väljer på 13 matcher rader
+                 # som är mer streckade än sin chans; se docs/poolmodell-x5.md.
+                 _x5(512, suffix="-djarvare", value_weight=0.85, label="512 rader, djärvare"),
                  _x5(5000, label="5 000 rader"),
                  _x5(5000, suffix="-sakrare", value_weight=0.5, label="5 000 rader, säkrare"),
                  _x5(20000, label="20 000 rader"),
