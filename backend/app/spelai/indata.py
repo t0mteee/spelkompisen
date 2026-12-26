@@ -107,7 +107,7 @@ def build_payload(store, product: str, draw: Draw, horizon: str,
     observed = utc(draw.fetched_at)
     live = float(draw.net_sale or 0.0)
     used, basis = pool_system_ledger._valuation_turnover(  # noqa: SLF001
-        store, product, live, close_iso=close.isoformat())
+        store, product, live, close_iso=close.isoformat(), now=now)
     start, end = window(close, horizon)
     return {
         "schema": SCHEMA_VERSION,

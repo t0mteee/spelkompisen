@@ -535,7 +535,17 @@ JACKPOT_MODEL_MIN_N = 30
 #       som tredje kandidat i samma backtest, spelstoppets veckodag i svensk
 #       tid. Ändrar PH3-frysningarnas värderingsomsättning och därmed radvalet
 #       för EV-/färgsystem från och med driftsättningen.
-TURNOVER_PROJECTION_VERSION = "tp2"
+#   tp3 (2026-12-26): TAKTEN sista dygnet. Dagens omsättning × medianen av
+#       slutomsättning ÷ omsättning lika långt före stopp i jämförbara omgångar.
+#       tp2 såg inte dagens omsättning och låg 27 % för lågt på jackpot-
+#       omgångarna. Rullande backtest (medianfel tp2 → takt): 20 min före
+#       Stryk 19 → 1 %, Europa 18 → 3 %, Topptipset 25 → 6 %; 3 h före
+#       19 → 4, 18 → 7, 53 → 18 %; 24 h före 19 → 9, 17 → 13, 67 → 40 %.
+#       Längre bort än ett dygn är takten inte bättre, så där gäller tp2:s
+#       median. Takten är fortfarande jackpotblind (se grinden ovan): den läser
+#       bara försäljningen. Ändrar värderingsomsättningen i frysningarna från
+#       och med driftsättningen, precis som tp2 gjorde.
+TURNOVER_PROJECTION_VERSION = "tp3"
 # Kandidatlägen i PRIORORDNING: mest specifik först. Ett senare läge väljer
 # bort ett tidigare bara på ett UPPMÄTT lägre backtestfel.
 TURNOVER_MODES = ("weekday", "dagtyp", "blandad")
@@ -545,6 +555,11 @@ _TURNOVER_ROWS = 60         # settlementrader (nyast först) som prognosen ser
 _TURNOVER_BACKTEST_N = 20   # rullande backtestmål
 _TURNOVER_BACKTEST_HIST = 10  # minst så många äldre rader bakom varje mål
 _TURNOVER_CACHE_S = 6 * 3600
+_PACE_MAX_MIN = 24 * 60     # längre före stopp säger takten inget mer än medianen
+_PACE_N = 8                 # så många jämförbara omgångar bär medianen
+_PACE_MIN_N = 4
+_PACE_SCAN = 24             # avgjorda omgångar med avläsning som prövas
+_PACE_CLOSE_H = 2.0         # "samma stopptid" = inom två timmar på dygnet
 
 
 def _finalturn_key(product: str, weekday: int | None) -> str:
@@ -681,10 +696,82 @@ def _settled_turnover_rows(store: Storage, product: str,
             if before is None or at < before][:_TURNOVER_ROWS]
 
 
+def _sale_at(store: Storage, product: str, draw_number: int,
+             close: dt.datetime, minutes: float) -> float | None:
+    """Omsättningen `minutes` före spelstopp i en avgjord omgång, interpolerad
+    mellan avläsningarna på var sida. None när närmaste tidigare avläsning är
+    för gammal (insamlingen stod still)."""
+    target = close - dt.timedelta(minutes=minutes)
+    iso = [t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+           for t in (target, close)]
+    before = store.conn.execute(
+        "SELECT fetched_at, net_sale FROM pool_draw_snapshot WHERE product=? "
+        "AND draw_number=? AND net_sale > 0 AND fetched_at <= ? "
+        "ORDER BY fetched_at DESC LIMIT 1", (product, draw_number, iso[0])).fetchone()
+    if not before:
+        return None
+    age = (target - _parse_close(before[0])).total_seconds() / 60.0
+    if age > max(20.0, 0.15 * minutes):
+        return None
+    after = store.conn.execute(
+        "SELECT fetched_at, net_sale FROM pool_draw_snapshot WHERE product=? "
+        "AND draw_number=? AND net_sale > 0 AND fetched_at > ? AND fetched_at <= ? "
+        "ORDER BY fetched_at LIMIT 1", (product, draw_number, *iso)).fetchone()
+    low = float(before[1])
+    if not after or age <= 0:
+        return low
+    span = (_parse_close(after[0]) - _parse_close(before[0])).total_seconds() / 60.0
+    return low * (float(after[1]) / low) ** (age / span)
+
+
+def _pace_projection(store: Storage, product: str, minutes: float,
+                     close: dt.datetime, before: dt.datetime) -> dict | None:
+    """tp3: slutomsättning ÷ omsättning så här långt före stopp, som median av
+    jämförbara omgångar avgjorda före `before`. Helst samma dagtyp och stopptid,
+    annars samma dagtyp, annars alla. None utan minst `_PACE_MIN_N` omgångar."""
+    if not 0 < minutes <= _PACE_MAX_MIN:
+        return None
+    from zoneinfo import ZoneInfo
+    local = ZoneInfo("Europe/Stockholm")
+
+    def clock(at: dt.datetime) -> float:
+        at = at.astimezone(local)
+        return at.hour + at.minute / 60.0
+
+    daytype = _day_type(close.astimezone(local).weekday())
+    groups: dict[str, list[float]] = {"stopptid": [], "dagtyp": [], "alla": []}
+    for number, close_at, final in store.conn.execute(
+            "SELECT draw_number, reg_close_time, net_sale FROM pool_draw_settlement "
+            "WHERE product=? AND net_sale > 0 AND reg_close_time IS NOT NULL "
+            "ORDER BY draw_number DESC LIMIT ?", (product, 4 * _PACE_SCAN)).fetchall():
+        at = _parse_close(close_at)
+        if at is None or at >= before:
+            continue
+        sale = _sale_at(store, product, number, at, minutes)
+        if not sale:
+            continue
+        ratio = max(1.0, float(final) / sale)
+        groups["alla"].append(ratio)
+        if _day_type(at.astimezone(local).weekday()) == daytype:
+            groups["dagtyp"].append(ratio)
+            gap = abs(clock(at) - clock(close))
+            if min(gap, 24.0 - gap) <= _PACE_CLOSE_H:
+                groups["stopptid"].append(ratio)
+        if len(groups["stopptid"]) >= _PACE_N or len(groups["alla"]) >= _PACE_SCAN:
+            break
+    for scope, ratios in groups.items():
+        if len(ratios) >= _PACE_MIN_N:
+            used = ratios[:_PACE_N]
+            return {"mode": "takt", "scope": scope, "daytype": daytype,
+                    "n": len(used), "ratio": round(_true_median(used), 4),
+                    "minutes": round(minutes), "version": TURNOVER_PROJECTION_VERSION}
+    return None
+
+
 def _projection_basis(product: str, close_iso: str | None,
                       store: Storage | None = None) -> dict | None:
-    """Prognosgrunden (veckodag, n, läge) för UI:t — läser cachen som
-    _projected_turnover just skrev; None om ingen prognos gjorts."""
+    """Medianprognosens grund (veckodag, n, läge) — läser cachen som
+    _turnover_forecast just skrev; None om ingen medianprognos gjorts."""
     import json as _json
     own = store is None
     store = store or Storage()
@@ -703,7 +790,42 @@ def _projected_turnover(product: str, current: float,
                         close_iso: str | None = None, *,
                         store: Storage | None = None,
                         now: dt.datetime | None = None) -> float | None:
-    """Förväntad SLUTomsättning ur det LOKALA settlementlagret (P4 2026-07-28,
+    """Förväntad SLUTomsättning (tp3). Se `_turnover_forecast`."""
+    return _turnover_forecast(product, current, close_iso, store=store, now=now)[0]
+
+
+def _turnover_forecast(product: str, current: float,
+                       close_iso: str | None = None, *,
+                       store: Storage | None = None,
+                       now: dt.datetime | None = None
+                       ) -> tuple[float | None, dict | None]:
+    """(slutomsättning, grund) ur lokal data, utan nätverk.
+
+    Sista dygnet: takten (`_pace_projection`). Annars, eller när avläsningar
+    saknas, medianen av tidigare omgångar (`_median_turnover`)."""
+    own = store is None
+    store = store or Storage()
+    now = now or dt.datetime.now(dt.timezone.utc)
+    try:
+        close = _parse_close(close_iso)
+        if close is not None and current > 0:
+            pace = _pace_projection(
+                store, product, (close - now).total_seconds() / 60.0, close, now)
+            if pace:
+                return current * pace["ratio"], pace
+        value = _median_turnover(product, current, close_iso, store=store, now=now)
+        return value, (_projection_basis(product, close_iso, store=store)
+                       if value is not None else None)
+    finally:
+        if own:
+            store.close()
+
+
+def _median_turnover(product: str, current: float,
+                     close_iso: str | None = None, *,
+                     store: Storage | None = None,
+                     now: dt.datetime | None = None) -> float | None:
+    """Medianprognosen ur det LOKALA settlementlagret (P4 2026-07-28,
     tp2 2026-09-24): SANN median av de senaste jämförbara avgjorda omgångarna,
     där jämförbar väljs per produkt av en rullande backtest mellan samma
     spelstoppsveckodag (8), samma dagtyp vardag/helg (8) och senaste 6
@@ -1415,10 +1537,10 @@ def _payouts_uncached(product: str, draw: int | None) -> dict:
     # 65 % när verklig utbetalning är 59,7 % (uppmätt, se _payout_ratio).
     payout_ratio = _payout_ratio(plan)
     spelvarde = _spelvarde(plan, turnover, jackpot)
-    projected = _projected_turnover(
-        product, turnover, close_iso=d.reg_close_time) or turnover
+    projected, basis = _turnover_forecast(
+        product, turnover, close_iso=d.reg_close_time)
+    projected = projected or turnover
     spelvarde_proj = _spelvarde(plan, projected, jackpot)
-    basis = _projection_basis(product, d.reg_close_time)
     return {"available": turnover > 0, "draw_number": d.draw_number,
             "product": product,   # frontend behöver den för κ-korrektionen
             "turnover": turnover, "row_price": row_price,
@@ -1450,8 +1572,8 @@ _rad_cache: dict[tuple, tuple[float, dict]] = {}
 
 @app.get("/api/pool/rad")
 def pool_rad(product: str = "topptipset", draw: int | None = None):
-    """Spelrådet för en omgång: spela, spela litet eller hoppa över
-    (app/pool_rad.py). Räknas om högst en gång i minuten per omgång."""
+    """Spelrådet för en omgång: spela, spela litet, för nöjes skull eller
+    hoppa över (app/pool_rad.py). Räknas om högst en gång i minuten per omgång."""
     from . import pool_rad as rad_mod
     plan = PRIZE_PLANS.get(product)
     if not plan:
@@ -1735,6 +1857,24 @@ def turnover_prognos():
         store.close()
 
 
+def _pace_backtest(store: Storage, product: str, minutes: float) -> dict:
+    """Taktens medianfel så här långt före stopp på de senaste avgjorda
+    omgångarna, varje omgång räknad bara på omgångar som stängde före den."""
+    errors = []
+    for number, close_at, final in store.conn.execute(
+            "SELECT draw_number, reg_close_time, net_sale FROM pool_draw_settlement "
+            "WHERE product=? AND net_sale > 0 AND reg_close_time IS NOT NULL "
+            "ORDER BY draw_number DESC LIMIT ?",
+            (product, _TURNOVER_BACKTEST_N)).fetchall():
+        close = _parse_close(close_at)
+        sale = _sale_at(store, product, number, close, minutes) if close else None
+        pace = (_pace_projection(store, product, minutes, close,
+                                 close - dt.timedelta(minutes=minutes)) if sale else None)
+        if pace:
+            errors.append(abs(sale * pace["ratio"] / float(final) - 1.0))
+    return {"n": len(errors), "medianfel": round(_true_median(errors), 4) if errors else None}
+
+
 def turnover_prognos_for(store: Storage) -> dict:
     """Samma svar som `/api/pool/turnover-prognos`, mot en given databas.
 
@@ -1792,6 +1932,8 @@ def turnover_prognos_for(store: Storage) -> dict:
                 "medianfel_veckodag": _pct(err["weekday"]),
                 "medianfel_dagtyp": _pct(err["dagtyp"]),
                 "medianfel_blandad": _pct(err["blandad"]),
+                "takt": {str(minutes): _pace_backtest(store, product, minutes)
+                         for minutes in (180, 20)},
                 "ph4_oot": oot, "ph4_oot_krav": 40,
                 "jackpot_close_n": store.conn.execute(
                     "SELECT COUNT(*) FROM pool_draw_settlement WHERE "

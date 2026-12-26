@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from app import main
+from app import main, pool_system_ledger
 from app.storage import Storage
 
 
@@ -231,6 +231,100 @@ class TurnoverProjectionTp2Tests(unittest.TestCase):
                 store.close()
         self.assertEqual(5_000_000, got)
         self.assertEqual("blandad", basis["mode"])     # en omgång < 3
+
+
+class PaceTests(unittest.TestCase):
+    """tp3 (2026-12-26): sista dygnet styr takten. tp2 såg inte att en
+    jackpotomgång redan sålt dubbelt så mycket som en vanlig lördag."""
+
+    CLOSE = dt.datetime(2026, 12, 26, 14, 59, tzinfo=dt.timezone.utc)   # lördag
+
+    def _seed_rounds(self, store, n=9, ratio=4.0, days=7, hours=0, first=1000):
+        """Avgjorda omgångar: 5 M tre timmar före stopp, `ratio` × 5 M vid stopp."""
+        for i in range(n):
+            close = self.CLOSE - dt.timedelta(days=days * (n - i), hours=hours)
+            store.conn.execute(
+                "INSERT INTO pool_draw_settlement (product, draw_number, draw_state,"
+                " reg_close_time, net_sale, row_price, source_version, payload_hash, fetched_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                ("stryktipset", first + i, "Finalized", close.isoformat(), 5e6 * ratio,
+                 1.0, "test", f"h{first + i}", close.isoformat()))
+            for minutes, sale in ((190, 4.9e6), (180, 5e6), (170, 5.1e6), (1, 5e6 * ratio)):
+                store.conn.execute(
+                    "INSERT INTO pool_draw_snapshot (product, draw_number, fetched_at, net_sale)"
+                    " VALUES (?,?,?,?)",
+                    ("stryktipset", first + i, (close - dt.timedelta(minutes=minutes))
+                     .strftime("%Y-%m-%dT%H:%M:%SZ"), sale))
+        store._commit()
+
+    def _forecast(self, store, current, minutes=180):
+        return main._turnover_forecast(
+            "stryktipset", current, self.CLOSE.isoformat(), store=store,
+            now=self.CLOSE - dt.timedelta(minutes=minutes))
+
+    def test_takten_foljer_dagens_omsattning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Storage(Path(tmp) / "t.db")
+            try:
+                self._seed_rounds(store)
+                value, basis = self._forecast(store, 10e6)
+                self.assertAlmostEqual(40e6, value, delta=1.0)
+                self.assertEqual(("takt", "stopptid", 8, "tp3"),
+                                 (basis["mode"], basis["scope"], basis["n"], basis["version"]))
+                self.assertAlmostEqual(20e6, self._forecast(store, 5e6)[0], delta=1.0)
+                used, label = pool_system_ledger._valuation_turnover(
+                    store, "stryktipset", 10e6, close_iso=self.CLOSE.isoformat(),
+                    now=self.CLOSE - dt.timedelta(minutes=180))
+                self.assertAlmostEqual(40e6, used, delta=1.0)
+                self.assertEqual("projected", label)
+            finally:
+                store.close()
+
+    def test_medianen_galler_langre_bort_an_ett_dygn_och_utan_avlasningar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Storage(Path(tmp) / "t.db")
+            try:
+                self._seed_rounds(store)
+                far, basis = self._forecast(store, 1e6, minutes=2000)
+                self.assertEqual((20e6, "weekday"), (far, basis["mode"]))
+                # 400 min före stopp finns ingen avläsning i de gamla omgångarna
+                gap, basis = self._forecast(store, 1e6, minutes=400)
+                self.assertEqual((20e6, "weekday"), (gap, basis["mode"]))
+                store.conn.execute("DELETE FROM pool_draw_snapshot WHERE draw_number > 1002")
+                few, basis = self._forecast(store, 10e6)      # tre omgångar räcker inte
+                self.assertEqual((20e6, "weekday"), (few, basis["mode"]))
+            finally:
+                store.close()
+
+    def test_samma_stopptid_gar_fore_annan_tid_och_annan_dagtyp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Storage(Path(tmp) / "t.db")
+            try:
+                self._seed_rounds(store, n=5, ratio=4.0)
+                # nyare omgångar: lördag förmiddag resp. onsdagar, som växer annorlunda
+                self._seed_rounds(store, n=4, ratio=2.0, days=7, hours=5, first=2000)
+                self._seed_rounds(store, n=4, ratio=9.0, days=7, hours=72, first=3000)
+                value, basis = self._forecast(store, 10e6)
+                self.assertAlmostEqual(40e6, value, delta=1.0)
+                self.assertEqual(("stopptid", 5), (basis["scope"], basis["n"]))
+            finally:
+                store.close()
+
+    def test_takten_ser_aldrig_omgangar_som_stangde_senare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Storage(Path(tmp) / "t.db")
+            try:
+                self._seed_rounds(store, n=9)
+                close = self.CLOSE - dt.timedelta(days=7 * 5)
+                got = main._pace_projection(
+                    store, "stryktipset", 180, close, close - dt.timedelta(minutes=180))
+                self.assertEqual(4, got["n"])
+                self.assertIsNone(main._pace_projection(
+                    store, "stryktipset", 180, close, close - dt.timedelta(days=8)))
+                back = main._pace_backtest(store, "stryktipset", 180)
+                self.assertEqual((5, 0.0), (back["n"], back["medianfel"]))
+            finally:
+                store.close()
 
 
 if __name__ == "__main__":

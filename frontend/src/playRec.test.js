@@ -12,5 +12,7 @@ test('prognosgrunden blir läsbar text och aldrig object Object', () => {
     'median av 8 senaste vardagsomgångarna (mån–fre)')
   assert.equal(projectionBasisText({ mode: 'dagtyp', n: 5, weekday: 6, daytype: 'helg' }),
     'median av 5 senaste helgomgångarna (lör–sön)')
+  assert.equal(projectionBasisText({ mode: 'takt', scope: 'stopptid', n: 8, ratio: 4.87 }),
+    'takten: omgångar med samma dagtyp och stopptid har slutat på 4,9 gånger omsättningen så här långt före stopp, median av 8')
   assert.equal(projectionBasisText(null), 'median av tidigare omgångar')
 })

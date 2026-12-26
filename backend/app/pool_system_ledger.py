@@ -939,7 +939,7 @@ def freeze_due(store: Storage, product: str, draw: Draw,
                 n_reserve_total = apply_reserve_totals(analysis, reserve_totals)
                 turnover_used, basis = _valuation_turnover(
                     store, product, analysis.turnover or 0.0,
-                    close_iso=close.isoformat())
+                    close_iso=close.isoformat(), now=now)
                 if turnover_used > (analysis.turnover or 0.0):
                     analysis.turnover = turnover_used
                 jp = max(0.0, jackpot or 0.0)
@@ -1022,13 +1022,14 @@ def freeze_due(store: Storage, product: str, draw: Draw,
 
 
 def _valuation_turnover(store: Storage, product: str, current: float,
-                        close_iso: str | None = None) -> tuple[float, str]:
+                        close_iso: str | None = None,
+                        now: Optional[dt.datetime] = None) -> tuple[float, str]:
     """Samma värderingshorisont som /api/system: prognostiserad slutomsättning
     om den är högre än live-omsättningen (annars glädje-EV tidigt i veckan)."""
     try:
         from .main import _projected_turnover
-        projected = (_projected_turnover(product, current, close_iso=close_iso)
-                     or current)
+        projected = (_projected_turnover(product, current, close_iso=close_iso,
+                                         store=store, now=now) or current)
     except Exception:  # noqa: BLE001 — prognosfel får inte stoppa frysningen
         projected = current
     if projected > current:

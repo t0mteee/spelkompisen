@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -5,6 +6,15 @@ from app import main, pool_played, pool_system_ledger
 
 
 class PoolPlayedApiTests(unittest.TestCase):
+    def setUp(self):
+        # `_read_store` skapar en databas som saknas med en egen Storage. Filen
+        # finns därför redan, annars beror close-räkningen på testordningen.
+        existing = tempfile.NamedTemporaryFile(suffix=".db")
+        self.addCleanup(existing.close)
+        patcher = patch("app.storage.DEFAULT_DB", existing.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_detaljendpoint_hamtar_en_kupong_utan_liveanrop(self):
         store = MagicMock()
         detail = {"coupon": {"id": 7}, "events": [], "rows": []}

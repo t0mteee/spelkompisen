@@ -83,12 +83,16 @@ export function HistorikV3({ initialProduct, onChooseProduct = null }) {
           <span className="v3hint">Slutomsättningen driver hela EV-räkningen, så
             prognosfelet hör hemma i poolens facit — det låg tidigare i Labb bland
             oddsmätningarna. Rullande backtest: medianabsolutfel, räknat enbart på
-            data som fanns FÖRE respektive omgång (sann median). Prognosen väljer per
-            spel det läge som har lägst fel: samma veckodag, samma dagtyp (vardag/helg)
-            eller senaste sex oavsett dag.</span>
+            data som fanns FÖRE respektive omgång (sann median). Sista dygnet följer
+            prognosen takten: hur mycket omsättningen brukar växa från samma tid före
+            stopp. Tidigare än så väljer den per spel det läge som har lägst fel: samma
+            veckodag, samma dagtyp (vardag/helg) eller senaste sex oavsett dag.</span>
           <div className="v3histtablewrap">
             <table className="v3histtable">
-              <thead><tr><th>Spel</th><th>Prognosfel (veckodag)</th>
+              <thead><tr><th>Spel</th>
+                <th title="Takten på de senaste 20 avgjorda omgångarna">Takt 3 h före</th>
+                <th>Takt 20 min före</th>
+                <th>Prognosfel (veckodag)</th>
                 <th>Dagtyp</th>
                 <th>Blandad</th>
                 <th title="Avgjorda omgångar efter 2026-07-24. Krävs innan nya
@@ -102,6 +106,9 @@ export function HistorikV3({ initialProduct, onChooseProduct = null }) {
                   .map(([p, h]) => (
                     <tr key={p}>
                       <td>{PRODUCT_LABEL[p] || p}</td>
+                      {['180', '20'].map((m) => (
+                        <td key={m}>{h.takt?.[m]?.medianfel == null ? '–'
+                          : `${(h.takt[m].medianfel * 100).toFixed(0)} %`}</td>))}
                       <td>{h.medianfel_veckodag == null ? '–'
                         : `${(h.medianfel_veckodag * 100).toFixed(0)} %`}</td>
                       <td>{h.medianfel_dagtyp == null ? '–'
