@@ -286,7 +286,8 @@ backend/  Python 3.13 + FastAPI + httpx (venv i backend/.venv — INTE uv)
   app/pool_mandag.py  MÅNDAGSRUNDAN: löfte mot utfall, omspel med andra reglage, regelstyrda fynd
   app/mandag_analys.py Claude-sessionen efter rapporten: bara läsverktyg (`cli.py mandag-sql`,
                       `cli.py mandag-omspel`), 0–3 förslag, ändrar aldrig något
-  app/pool_health.py  poolens änd-till-änd-larm (snapshots, frysningar, settlement)
+  app/pool_health.py  poolens änd-till-änd-larm (hämtningar, frysningar, settlement); åldern mäts
+                      från senaste läsning (`pool_market_capture`), aldrig senaste ändring
   app/pool_strength_shadow.py pool-strength-blend-v1 (Historik → Poolmodell)
   app/pool_optimizer.py pooloptimerarens radvalskärna (poolopt-topptips256-v1);
                       scripts/optimera_topptips256.py är skalet, PH3:s

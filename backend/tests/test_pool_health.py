@@ -65,6 +65,60 @@ class PoolHealthTests(unittest.TestCase):
             self.store, now=NOW, products=("stryktipset",))
         self.assertIn("stale_snapshots", {i["kind"] for i in rep["issues"]})
 
+    def _capture(self, product="stryktipset", number=5000, minutes_ago=2, source="svs"):
+        at = NOW - dt.timedelta(minutes=minutes_ago)
+        self.store.conn.execute(
+            "INSERT INTO pool_market_capture(product,draw_number,source,"
+            "event_number,fetched_at,status,odds_complete,streck_complete) "
+            "VALUES (?,?,?,1,?,'matched',1,1)",
+            (product, number, source, pool_health._iso(at)))
+
+    def _stale(self):
+        rep = pool_health.report(self.store, now=NOW, products=("stryktipset",))
+        return [i for i in rep["issues"] if i["kind"] == "stale_snapshots"], rep
+
+    def test_unchanged_turnover_is_not_a_stopped_collection(self):
+        """Julnatten 2026: ingen spelade på Topptipset 4505 på 154 min, men varje
+        varv läste omgången. Larmet mätte senaste ändring och blev rött."""
+        self._draw(hours=54)
+        self._snapshot(minutes_ago=154)
+        self._capture(minutes_ago=4)
+        stale, rep = self._stale()
+        self.assertEqual([], stale)
+        self.assertEqual("ok", rep["status"])
+        row = rep["products"][0]
+        self.assertEqual(pool_health._iso(NOW - dt.timedelta(minutes=4)), row["latest_read"])
+        self.assertEqual(pool_health._iso(NOW - dt.timedelta(minutes=154)),
+                         row["latest_snapshot"])
+
+    def test_stopped_collection_reports_the_age_of_the_last_read(self):
+        self._draw(hours=54)
+        self._snapshot(minutes_ago=154)
+        self._capture(minutes_ago=50)
+        stale, rep = self._stale()
+        self.assertEqual("error", rep["status"])
+        self.assertEqual(["senaste lyckade hämtning var för 50 min sedan (gräns 45 min)"],
+                         [i["message"] for i in stale])
+
+    def test_close_to_deadline_the_dense_limit_still_applies(self):
+        self._draw(hours=1)
+        self._snapshot(minutes_ago=30)
+        self._capture(minutes_ago=16)
+        self.assertEqual(1, len(self._stale()[0]))
+        self._capture(minutes_ago=6)
+        self.assertEqual([], self._stale()[0])
+
+    def test_only_reads_of_an_open_draw_from_svs_count(self):
+        """Varken en stängd omgång eller en Pinnacle-läsning visar att den öppna
+        omgången fortfarande hämtas."""
+        self._draw(hours=8)
+        self._snapshot(minutes_ago=60)
+        self._draw(number=4999, hours=-1)
+        self._snapshot(number=4999, minutes_ago=3)
+        self._capture(number=4999, minutes_ago=3)
+        self._capture(minutes_ago=3, source="sharp")
+        self.assertEqual(1, len(self._stale()[0]))
+
     def test_due_horizon_requires_the_whole_benchmark_family(self):
         self._draw(hours=1)       # h3 har varit öppet länge; m20 ännu inte
         self._snapshot()

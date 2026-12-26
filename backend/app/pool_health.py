@@ -3,7 +3,7 @@
 Källhälsan kan säga att ett anrop lyckades, men Topptipset-felet 2026-08-04
 visade att fel anropsväg kan göra det grönt samtidigt som en hel produkt inte
 samlas. Den här kontrollen mäter därför artefakterna som faktiskt behövs:
-färska snapshots per öppen omgång, komplett systemfrysning när en horisont
+färska hämtningar per produkt, snapshot per öppen omgång, komplett systemfrysning när en horisont
 passerat och omprövning av spelade kuponger när deras retry-tid löpt ut.
 Sedan 2026-09-24 även två varningar: andelen matcher med FÄRSK Pinnacle
 (pool-sharp-freshness-v1) för omgångar som stänger inom 48 h, och ett
@@ -72,6 +72,26 @@ def _at(value) -> Optional[dt.datetime]:
 
 def _iso(value: dt.datetime) -> str:
     return value.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _latest_read(store, product: str, draws: list[dict]) -> Optional[dt.datetime]:
+    """Senaste lyckade läsning av någon av `draws`, även när inget ändrats.
+
+    `pool_draw_snapshot` skrivs bara när omsättning eller jackpot ändras, så dess
+    ålder är inte insamlingens ålder: Topptipset stod still över 45 min 27 gånger
+    12–26 december 2026 medan varje varv läste omgången (längsta lucka 30 min).
+    `pool_market_capture` får däremot en rad per lyckad läsning. En ändringsrad
+    är också en läsning, så den senaste av de två gäller.
+    """
+    seen = []
+    for draw in draws:
+        key = (product, draw["draw_number"])
+        seen += [_at(value) for value in store.conn.execute(
+            "SELECT (SELECT MAX(fetched_at) FROM pool_market_capture "
+            "        WHERE product=? AND draw_number=? AND source='svs'), "
+            "       (SELECT MAX(fetched_at) FROM pool_draw_snapshot "
+            "        WHERE product=? AND draw_number=?)", key + key).fetchone()]
+    return max((at for at in seen if at), default=None)
 
 
 def _issue(issues: list[dict], level: str, product: str, kind: str,
@@ -221,6 +241,7 @@ def report(store, *, now: Optional[dt.datetime] = None,
             "SELECT MAX(fetched_at) FROM pool_draw_snapshot WHERE product=?",
             (product,)).fetchone()[0]
         latest_at = _at(latest)
+        read_at = _latest_read(store, product, open_draws)
         max_age = (DENSE_MAX_AGE_MIN if nearest and
                    (nearest["close"] - now).total_seconds() / 3600 <= DENSE_WITHIN_H
                    else NORMAL_MAX_AGE_MIN)
@@ -228,10 +249,11 @@ def report(store, *, now: Optional[dt.datetime] = None,
         if open_draws and latest_at is None:
             _issue(issues, "error", product, "no_snapshots",
                    "öppna omgångar finns men produkten har inga snapshots")
-        elif open_draws and (now - latest_at).total_seconds() > max_age * 60:
-            age = int((now - latest_at).total_seconds() // 60)
+        elif read_at and (now - read_at).total_seconds() > max_age * 60:
+            age = int((now - read_at).total_seconds() // 60)
             _issue(issues, "error", product, "stale_snapshots",
-                   f"senaste snapshot är {age} min gammal (gräns {max_age} min)")
+                   f"senaste lyckade hämtning var för {age} min sedan "
+                   f"(gräns {max_age} min)")
 
         for draw in open_draws:
             draw_latest = store.conn.execute(
@@ -354,6 +376,7 @@ def report(store, *, now: Optional[dt.datetime] = None,
             "next_draw": nearest and nearest["draw_number"],
             "next_close": nearest and _iso(nearest["close"]),
             "latest_snapshot": latest_at and _iso(latest_at),
+            "latest_read": read_at and _iso(read_at),
             "max_age_minutes": max_age,
         })
 
@@ -414,9 +437,10 @@ def format_report(payload: dict) -> str:
     out = ["POOLHÄLSA — snapshots, frysningar och settlement", ""]
     for row in payload.get("products") or []:
         latest = row.get("latest_snapshot") or "aldrig"
+        read = row.get("latest_read") or "aldrig"
         next_text = (f"nästa {row['next_draw']} stänger {row['next_close']}"
                      if row.get("next_draw") else "ingen öppen omgång")
-        out.append(f"  {row['product']:18} {next_text} · snapshot {latest}")
+        out.append(f"  {row['product']:18} {next_text} · hämtad {read} · ändrad {latest}")
     issues = payload.get("issues") or []
     errors = [issue for issue in issues if issue.get("level") == "error"]
     warnings = [issue for issue in issues if issue.get("level") == "warning"]

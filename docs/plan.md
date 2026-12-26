@@ -42,6 +42,9 @@ fortfarande gäller om inget annat står här).
   skull" när en jackpot lyfter omgången minst 20 kr per 100.
 - **Nytt testsystem `x5-b512-djarvare`** (värdevikt 0,85) på Stryk/Europa, sju system där nu.
   Standardkupongen är oförändrad. Underlag i `docs/poolmodell-x5.md`.
+- **Falskt rött larm på Topptipset rättat** (`app/pool_health.py`): åldern mäts från senaste
+  lyckade läsning (`pool_market_capture`), inte från senaste ändring av omsättningen. Den gamla
+  mätningen hade gett 27 falska luckor på två veckor. Gränserna 45 och 15 min är oförändrade.
 
 **Mäts nu:** x5 löfte mot utfall (bedöms från 30 omgångar), kryssen (från 100 matcher),
 slutstrecksprognosen, jackpotregeln och spelrådens nivåer. Allt läses i måndagsrundan.
