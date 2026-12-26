@@ -1804,7 +1804,9 @@ def system(product: str = "stryktipset",
     response["input_health"] = report(market)
     response["row_model"] = row_model
     # Provet på gamla omgångar gäller radvalet, inte system byggda av hela tecken.
-    if plan and response.get("num_rows") and s.system_type == "värderader":
+    # Det är gjort med Standard (värdevikt 0,75) och säger inget om andra vikter.
+    if (plan and response.get("num_rows") and s.system_type == "värderader"
+            and abs(vw - pool_v5.DEFAULT_VALUE_WEIGHT) < 1e-9):
         response["history"] = rad_mod.history_for(
             len(market.matches), response["num_rows"])
     if experiment_audit:

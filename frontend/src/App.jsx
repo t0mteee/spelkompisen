@@ -16,10 +16,8 @@ import { useSortedRows, SortableTable } from './components/SortableTable.jsx'
 import { StreckBar, changePoints, MovementChart } from './components/charts.jsx'
 import { OddsetView } from './oddset/OddsetView.jsx'
 
-// Profilen tuff togs bort ur byggaren 2026-10-18 (beslut koordinatorn-2026-10-18-
-// stada-poolvarianter: sämst utfall överallt). Backend kan fortfarande bygga den
-// för historikens och forskningsarmarnas skull; den erbjuds bara inte här.
-const STRATEGIES = ['medel', 'säker']
+// Byggarens strategier ligger i lib/builderOptions.js. Gamla modellens tuff togs
+// bort 2026-10-18 (sämst utfall överallt); dagens tuff är "Större vinst" i x5.
 // strategin sätter en startpunkt på EV-/värdereglaget (samma axel), så de inte krockar
 const STRATEGY_EV = { säker: 20, medel: 50 }
 // budgetsteg (tak för insatsen) – slider istället för sifferfält.
@@ -1401,7 +1399,7 @@ function BombenView({ draw, nonce }) {
 export {
   AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel,
   BombenView, OddsetView, Legend, Collection, LoadingState, EmptyState,
-  ErrorState, ErrBoundary, STRATEGIES, STRATEGY_EV, BUDGET_STOPS,
+  ErrorState, ErrBoundary, STRATEGY_EV, BUDGET_STOPS,
   SYSTEM_BASE, SYSTEM_SVS, VARIANT, FAMILY, GAMES, kr, fmtClose, fmtFetched, timeAgo,
   SortableTable, useSortedRows,
   egnaRaderText, egnaRaderFilename, egnaRaderUrl,

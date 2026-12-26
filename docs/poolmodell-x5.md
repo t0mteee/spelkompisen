@@ -120,6 +120,31 @@ Chansen stämmer med utfallet, men skillnaden i kronor ligger inom slumpen. Där
 testsystem och inte standard. Vid 512 rader väntas en full pott på omkring 190 omgångar, så
 svaret kommer från måndagsrundans omspel och de lägre vinstnivåerna, inte från fullträffarna.
 
+### "Större vinst" i byggaren (värdevikt 0,8, k = 0,4)
+
+Ett mellanläge som Saman kan välja på 13 matcher sedan 2026-12-26. Räknat på omgång 4985
+kl. 11:38 (512 rader, 48 Mkr väntad omsättning, alla 3^13 utfall för 13 rätt och 40 000
+dragna utfall för resten):
+
+| | Säkrare | Standard | Större vinst | Djärvare (test) |
+|---|---|---|---|---|
+| 13 rätt | 1,8 % | 1,3 % | 0,85 % | 0,3 % |
+| Minst 10 rätt | 53 % | 52 % | 42 % | 28 % |
+| Insatsen tillbaka eller mer | 7,9 % | 8,9 % | 8,6 % | 6,6 % |
+| Minst 50 000 kr | 0,00 % | 0,06 % | 0,15 % | 0,21 % |
+| Väntat per 100 kr | 57 | 72 | 87 | 125 |
+| Typisk vinst vid 13 rätt | 7 900 | 11 600 | 19 400 | 79 000 |
+
+Chansen att få insatsen tillbaka är alltså i stort sett densamma som för Standard, men mindre
+av den går till vinster som delas av tusentals. Omspelet ovan ger 64 mot 60 per 100 kr med
+tidiga odds och 185 mot 175 med stängningsodds, vilket ligger inom slumpen. Fullträffarna
+blev 9 av 791 mot 14,8 väntade och 3 av 329 mot 2,6. Två andra radval prövades på samma
+omgång. Tak på vinsten gav lägre återbetalning vid samma chans. P × (vinst + konstant) gav
+mer av båda på papperet (0,76 % och 115 per 100 kr), men genom att blanda de mest spelade
+raderna med extrema skrällar: insatsen kom tillbaka i 2,9 % av fallen i stället för 8,6, och
+värdet vilar på rader där modellen är minst prövad. Det används inte. Raderna "liknande system har gett" visas bara för Standard, eftersom
+det är Standard som är prövat.
+
 ## Testsystemen
 
 | Nyckel | Spel | Vad |

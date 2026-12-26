@@ -55,6 +55,16 @@ class SystemRowModelTests(unittest.TestCase):
         self.assertEqual(set(range(5)), set(args[1]))
         self.assertEqual(0.5, kwargs["value_weight"])
 
+    def test_old_round_results_are_shown_only_for_the_standard_weight(self) -> None:
+        """Omspelet är gjort med värdevikt 0,75 och gäller inga andra kuponger."""
+        built = SimpleNamespace(system_type="värderader", prognos=None)
+        for weight, shown in ((0.75, True), (0.5, False), (0.8, False)):
+            with (mock.patch("app.main._analyze", return_value=self._analysis()),
+                  mock.patch("app.pool_v5.build_system", return_value=built),
+                  mock.patch("app.main.system_to_dict", return_value={"num_rows": 256})):
+                response = self._call(value_weight=weight)
+            self.assertEqual(shown, "history" in response, weight)
+
     def test_hit_profile_forces_zero_weight(self) -> None:
         with (mock.patch("app.main._analyze", return_value=self._analysis()),
               mock.patch("app.pool_v5.build_system",

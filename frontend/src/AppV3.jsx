@@ -20,7 +20,7 @@ import { LabbV3 } from './labb/LabbV3.jsx'
 import { BeslutView } from './beslut/BeslutView.jsx'
 import { Big9View } from './big9/Big9View.jsx'
 import { inboxSummary, splitInbox } from './lib/inbox.js'
-import { AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel, BombenView, OddsetView, Legend, Collection, LoadingState, ErrorState, ErrBoundary, STRATEGIES, BUDGET_STOPS, SYSTEM_BASE, SYSTEM_SVS, FAMILY, kr, fmtClose } from './App.jsx'
+import { AnalysisTable, SystemView, CouponPanel, SharpPanel, SteamPanel, ClvPanel, BombenView, OddsetView, Legend, Collection, LoadingState, ErrorState, ErrBoundary, BUDGET_STOPS, SYSTEM_BASE, SYSTEM_SVS, FAMILY, kr, fmtClose } from './App.jsx'
 import { beginRequest, payoutMatchesSelection, requestIsCurrent, uniqueDraws } from './poolSelection.js'
 import { projectionBasisText } from './playRec.js'
 import { PoolInputWarning } from './components/PoolInputWarning.jsx'
@@ -28,7 +28,7 @@ import { BuilderGuide } from './components/BuilderGuide.jsx'
 import { PoolWorkbench } from './components/PoolWorkbench.jsx'
 import { LiveView } from './live/LiveView.jsx'
 import { liveSummary } from './lib/liveView.js'
-import { valueWeightFor, visibleSystemTypes, restoredSysType } from './lib/builderOptions.js'
+import { strategiesFor, strategyFor, valueWeightFor, visibleSystemTypes, restoredSysType } from './lib/builderOptions.js'
 import { anchorName, bestValue, MAX_VALUE_ODDS } from './lib/oddsetValue.js'
 import { setNerd, useNerd } from './lib/nerd.js'
 import { SpelRadCard, SpelRadChip } from './components/SpelRad.jsx'
@@ -684,9 +684,7 @@ function PoolV3() {
   const [movement, setMovement] = useState(null)
   const [payouts, setPayouts] = useState(null)
   const [sys, setSys] = useState(null)
-  // Ett sparat tuff-läge (borttaget 2026-10-18) börjar om på medel.
-  const savedRetiredStrategy = saved.strategy && !STRATEGIES.includes(saved.strategy)
-  const [strategy, setStrategy] = useState(savedRetiredStrategy ? 'medel' : (saved.strategy || 'medel'))
+  const [chosenStrategy, setStrategy] = useState(saved.strategy || 'medel')
   // 256 = PH3:s champion (`b256-medel`). Standarden MÅSTE spegla championen,
   // annars mäter systemfacit en byggare som inte är den du faktiskt kör: fram
   // till 2026-08-05 stod reglaget på 128 medan championen var registrerad som
@@ -711,7 +709,7 @@ function PoolV3() {
   const [building, setBuilding] = useState(false)
   const buildSequence = useRef(0)
   useEffect(() => { buildSequence.current += 1 },
-    [product, draw, strategy, budget, sysType])
+    [product, draw, chosenStrategy, budget, sysType])
   // Varje omladdning får ett löpnummer. Ett sent svar från föregående
   // omgång får aldrig skriva över analys, rörelse eller pott för den som nu
   // är vald — särskilt jackpotten går direkt in i både ROI och radbyggaren.
@@ -813,12 +811,12 @@ function PoolV3() {
   useEffect(() => {
     try {
       localStorage.setItem('svs_state', JSON.stringify({
-        group: game, product, draw, picks, strategy, budget, sysType,
+        group: game, product, draw, picks, strategy: chosenStrategy, budget, sysType,
         couponVariant, couponModel, couponValueWeight,
         pickRows: pickRows && pickRows.length <= 2048 ? pickRows : null,
       }))
     } catch { /* ok */ }
-  }, [game, product, draw, picks, pickRows, strategy, budget, sysType,
+  }, [game, product, draw, picks, pickRows, chosenStrategy, budget, sysType,
     couponVariant, couponModel, couponValueWeight])
 
   const toggleSign = (ev, sign) => {
@@ -872,6 +870,7 @@ function PoolV3() {
   const nMatches = analysis?.matches?.length || 0
   const systemTypes = visibleSystemTypes(
     nMatches === 13 ? [...SYSTEM_BASE, ...SYSTEM_SVS] : SYSTEM_BASE)
+  const strategy = strategyFor(chosenStrategy, nMatches)
   const effectiveValueWeight = valueWeightFor(strategy)
   const budgetIdx = BUDGET_STOPS.reduce((best, v, i) =>
     Math.abs(v - budget) < Math.abs(BUDGET_STOPS[best] - budget) ? i : best, 0)
@@ -984,7 +983,7 @@ function PoolV3() {
               pickRows={pickRows}
               sys={sys}
               strategy={strategy}
-              strategies={STRATEGIES}
+              strategies={strategiesFor(nMatches)}
               onStrategyChange={(s) => { setStrategy(s); setSys(null) }}
               budget={budget}
               budgetStops={BUDGET_STOPS}

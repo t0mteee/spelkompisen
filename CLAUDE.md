@@ -820,7 +820,8 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   krympt sannolikhet, prognos för slutstrecket, exakt radval över alla 3^8/3^13 rader på
   P(rad)^(1+k) × väntad utdelning, k = 2·(1−value_weight). Ingen X-kvot, inget kryssgolv.
   Konstanterna är låsta under `MODEL_VERSION`; nya värden = ny version och nya nycklar.
-  Appen: Standard = 0,75, Säkrare = 0,5 (`lib/builderOptions.js`). Värdera alltid en analys
+  Appen: Standard = 0,75, Säkrare = 0,5 och, bara på 13 matcher, Större vinst = 0,8
+  (`lib/builderOptions.js`). Värdera alltid en analys
   som gått genom `pool_v5.prepare` (API: `prob_pool`, `streck_final`), aldrig `fair_prob`
   mot dagens streck. Färgreducering, Egen reducering, R-system och de gamla radprofilerna är
   dolda men byggs av backend för historikens skull.
