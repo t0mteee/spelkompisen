@@ -821,7 +821,10 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   P(rad)^(1+k) × väntad utdelning, k = 2·(1−value_weight). Ingen X-kvot, inget kryssgolv.
   Konstanterna är låsta under `MODEL_VERSION`; nya värden = ny version och nya nycklar.
   Appen: Standard = 0,75, Säkrare = 0,5 och, bara på 13 matcher, Större vinst = 0,8
-  (`lib/builderOptions.js`). Värdera alltid en analys
+  (`lib/builderOptions.js`). **Spridda rader (2026-12-27):** appens förslag på 13 matcher har
+  minst tre matcher mellan två rader (`select_rows`, `min_distance=3`, API `spread=true`), så att
+  kupongen inte hänger på några få spikar. Aldrig på Topptipset, som bara betalar för 8 rätt.
+  Testsystem: `x5-b512-spridd`; övriga nycklar har kvar avstånd 1. Värdera alltid en analys
   som gått genom `pool_v5.prepare` (API: `prob_pool`, `streck_final`), aldrig `fair_prob`
   mot dagens streck. Färgreducering, Egen reducering, R-system och de gamla radprofilerna är
   dolda men byggs av backend för historikens skull.
@@ -829,10 +832,12 @@ notiser; promotion sker bara enligt `docs/tva-ankare-2026-07-25.md`.
   eller vänta när det är mer än ett dygn kvar. 13 matcher får aldrig mer än "spela litet".
   **poolrad-v2 (2026-12-26):** lyfter jackpotten omgångens värde minst 20 kr per 100 över en
   vanlig vecka blir "hoppa över" i stället "för nöjes skull" (`JACKPOT_LIFT`, `round_value`).
+  **poolrad-v3 (2026-12-27):** 13 matcher räknas på den spridda kupongen, samma som förslaget.
   "Spela" betyder historiskt ungefär jämnt ut. Skriv aldrig att det är lönsamt.
 - **Tre siffror per förslag** (`components/SpelRad.jsx`): chans till full pott, typisk vinst
   och vad liknande system gett per 100 kr UTAN de tre bästa omgångarna. Historiken gäller
-  bara radvalet x5 och får inte visas för system byggda av hela tecken.
+  bara radvalet x5 och får inte visas för system byggda av hela tecken. På 13 matcher visas i
+  stället chansen till minst 10 rätt och hur ofta det hänt (`SPREAD_HISTORY`).
 - **X-skydd (`pool-draw-risk-v2`):** vid total ≤ 2,25 skyddas X från 29,5 %
   (32 % utan total) i de teckenbaserade byggena (Reducerat, Matematiskt); x5 har inget X-skydd. Totalen sparas point-in-time.
   **v2 (Samans beslut 2026-11-06, "X-skydd via Kambi"):** Pinnacles total först; saknas

@@ -650,12 +650,16 @@ function svsUrl(product, draw) {
 
 // `hidden` = erbjuds inte i byggaren (beslut koordinatorn-2026-10-18-stada-
 // byggaren-2, val 0). Definitionerna står kvar: backend bygger dem fortfarande.
+// `matches` = bara för spel med så många matcher. 13-matchsspelen betalar för 10–12
+// rätt, så där skiljer sig två rader i förslaget alltid i minst tre matcher.
 const SYSTEM_BASE = [
-  { id: 'ev', label: 'Värderader (standard)', q: 'ev=true' },
+  { id: 'ev', label: 'Värderader (standard)', q: 'ev=true', matches: 8 },
+  { id: 'spridd', label: 'Reducerat, spridda rader (standard)', q: 'ev=true&spread=true', matches: 13 },
+  { id: 'tat', label: 'Täta rader (störst chans till 13 rätt)', q: 'ev=true', matches: 13 },
   { id: 'ev_math', label: 'Matematiskt (värde)', q: 'ev_math=true' },
   { id: 'farg', label: 'Färgreducering (min/max per färg)', q: 'color=true', hidden: true },
   { id: 'math', label: 'Matematiskt (högst träffchans)', q: 'reduced=false' },
-  { id: 'red', label: 'Reducerat (värde)', q: 'reduced=true' },
+  { id: 'red', label: 'Reducerat (värde)', q: 'reduced=true', matches: 8 },
   { id: 'g', label: 'Egen reducering (garanti)', q: 'reduced=true&guarantee=', dynamic: true, hidden: true },
 ]
 const SYSTEM_SVS = [

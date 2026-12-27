@@ -186,17 +186,26 @@ BENCHMARKS_V4 = (
 
 # GENERATION 5. `value_weight` 0,75 (k = 0,5) är standard och 0,5 (k = 1) är
 # kontrollen "säkrare rader". Samma radval på alla storlekar.
+# `min_distance` = matcher som två rader minst skiljer sig i. Den står bara i
+# nycklar som registrerats med den; de äldre har det ursprungliga radvalet (1).
 def _x5(rows: int, *, suffix: str = "", value_weight: float = 0.75,
-        label: str, primary: bool = False) -> dict:
-    return {"key": f"x5-b{rows}{suffix}", "budget": float(rows),
-            "strategy": "medel", "value_weight": value_weight, "method": "x5",
-            "draw_risk": False, "primary": primary, "label": label}
+        label: str, primary: bool = False, min_distance: int = 1) -> dict:
+    config = {"key": f"x5-b{rows}{suffix}", "budget": float(rows),
+              "strategy": "medel", "value_weight": value_weight, "method": "x5",
+              "draw_risk": False, "primary": primary, "label": label}
+    return {**config, "min_distance": min_distance} if min_distance > 1 else config
+
+
+# Radvalet som byggaren föreslår på 13 matcher sedan 2026-12-27.
+SPREAD_KEY_13 = "x5-b512-spridd"
 
 
 X5_BASE = (_x5(256, label="256 rader", primary=True), _x5(512, label="512 rader"))
 X5_CONFIGS_8 = (*X5_BASE,
                 _x5(256, suffix="-sakrare", value_weight=0.5, label="256 rader, säkrare"))
 X5_CONFIGS_13 = (*X5_BASE,
+                 _x5(512, suffix="-spridd", label="512 rader, spridda (appens förslag)",
+                     min_distance=3),
                  # 2026-12-26: 512 rader som ger mer plats åt rader folket inte
                  # spelar (k = 0,3). Standardens k = 0,5 väljer på 13 matcher rader
                  # som är mer streckade än sin chans; se docs/poolmodell-x5.md.
@@ -810,7 +819,8 @@ def build_x5_system(analysis: DrawAnalysis, bench: dict, horizon: str,
             analysis, X5_HORIZON_MIN.get(horizon, 0.0) if minutes is None else minutes)
     return pool_v5.build_system(
         prepared, bench["strategy"], bench["budget"], plan, jp,
-        row_price=analysis.row_price or 1.0, value_weight=bench["value_weight"])
+        row_price=analysis.row_price or 1.0, value_weight=bench["value_weight"],
+        min_distance=bench.get("min_distance", 1))
 
 
 def build_config_rows(analysis: DrawAnalysis, bench: dict, horizon: str,

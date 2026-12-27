@@ -24,6 +24,18 @@ test('de tre siffrorna: historiken visas utan de tre bästa omgångarna', () => 
   assert.match(n.expected, /94 kr tillbaka per 100 kr/)
 })
 
+test('13 matcher visar chansen till minst 10 rätt och hur ofta det hänt', () => {
+  const p13 = { ...prognos, p_full: 0.0054, at_least: { 12: 0.112, 11: 0.4, 10: 0.728 } }
+  const seen = { rounds: [876], at_least: { 10: 71, 11: 43, 12: 12 } }
+  const n = promiseNumbers(p13, seen, 13)
+  assert.equal(n.ten.value, '73 %')
+  assert.equal(n.ten.note, 'i 876 gamla omgångar: 71 av 100, minst 11 rätt 43 av 100')
+  assert.equal(n.win.label, 'typisk vinst vid 13 rätt')
+  assert.equal(n.past, null)
+  assert.equal(promiseNumbers(p13, null, 13).ten.note, 'ungefär 7 av 10 omgångar')
+  assert.equal(promiseNumbers(prognos, history, 8).ten, null)
+})
+
 test('utan prognos eller historik visas inget påhittat', () => {
   assert.equal(promiseNumbers(null, history, 8), null)
   assert.equal(promiseNumbers(prognos, null, 8).past, null)

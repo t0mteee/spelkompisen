@@ -223,6 +223,64 @@ def rank_rows(ps, qs, field: float, pot: float, kappa: float, k: float,
     return out
 
 
+SPREAD_DISTANCE = 3             # matcher som två rader minst skiljer sig i
+SPREAD_KEEP = 50                # rankade rader per vald rad; 47 var djupast på 876 omgångar
+
+
+def _near(row: tuple[int, ...], radius: int, powers: tuple[int, ...]) -> set[int]:
+    """Alla rader (som bas 3-tal) som skiljer sig från `row` i högst `radius` matcher."""
+    out = {sum(v * w for v, w in zip(row, powers))}
+    edge = {(next(iter(out)), 0)}
+    for _ in range(radius):
+        step = set()
+        for value, start in edge:
+            for i in range(start, len(row)):
+                for sign in range(3):
+                    if sign != row[i]:
+                        step.add((value + (sign - row[i]) * powers[i], i + 1))
+        out.update(value for value, _start in step)
+        edge = step
+    return out
+
+
+def spread_rows(ranked, target: int, distance: int = SPREAD_DISTANCE) -> list:
+    """De bästa raderna där två rader alltid skiljer sig i minst `distance` matcher.
+
+    `ranked` är sorterad med bäst först. Utan avståndet blir de bästa raderna nästan
+    kopior av varandra: samma tecken i fyra matcher på nästan alla rader, och två
+    missar där fäller hela kupongen. Kan ge färre rader än `target`."""
+    if distance <= 1 or not ranked:
+        return list(ranked[:target])
+    index = {s: i for i, s in enumerate(SIGNS)}
+    n = len(ranked[0][3])
+    powers = tuple(3 ** (n - 1 - i) for i in range(n))
+    blocked: set[int] = set()
+    out = []
+    for item in ranked:
+        row = tuple(index[s] for s in item[3])
+        if sum(v * w for v, w in zip(row, powers)) in blocked:
+            continue
+        out.append(item)
+        if len(out) == target:
+            break
+        blocked |= _near(row, distance - 1, powers)
+    return out
+
+
+def select_rows(ps, qs, field: float, pot: float, kappa: float, k: float,
+                target: int, distance: int = 1) -> list[tuple[float, float, float, str]]:
+    """Radvalet: de bästa raderna, med minst `distance` matcher mellan två rader."""
+    if distance <= 1:
+        return rank_rows(ps, qs, field, pot, kappa, k, target)
+    total, keep = 3 ** len(ps), SPREAD_KEEP * target
+    while True:
+        chosen = spread_rows(rank_rows(ps, qs, field, pot, kappa, k, min(keep, total)),
+                             target, distance)
+        if len(chosen) == target or keep >= total:
+            return chosen
+        keep *= 4
+
+
 def system_forecast(analysis, rows, plan: dict, turnover: float, jackpot: float = 0.0,
                     row_price: float = 1.0, samples: int = LOWER_TIER_SAMPLES) -> Optional[dict]:
     """De tal en spelare behöver om EN kupong, på en förberedd analys.
@@ -230,7 +288,7 @@ def system_forecast(analysis, rows, plan: dict, turnover: float, jackpot: float 
     p_full = chans till full pott, typical_win = medianutdelningen OM den sitter,
     expected_return = väntat tillbaka i kronor. Toppnivån räknas exakt. Lägre
     nivåer simuleras över matchutfall med ett frö ur omgångsnumret, så att samma
-    kupong alltid ger samma tal."""
+    kupong alltid ger samma tal. `at_least` = chansen att bästa raden når nivån."""
     ps, qs = tables(analysis)
     return forecast_rows(ps, qs, rows, plan, turnover, jackpot, row_price, samples,
                          product=getattr(analysis, "product", None),
@@ -265,6 +323,7 @@ def forecast_rows(ps, qs, rows, plan: dict, turnover: float, jackpot: float = 0.
         top_return += p * win
         wins.append((win, p))
     lower = {c: 0.0 for c in pools if c != top}
+    reached = {c: 0 for c in lower}
     if lower:
         masks, everything = _row_masks([list(r) for r in rows], n)
         seed = f"{MODEL_VERSION}|{product}|{draw_number}|{len(rows)}"
@@ -273,6 +332,8 @@ def forecast_rows(ps, qs, rows, plan: dict, turnover: float, jackpot: float = 0.
             outcome = tuple(0 if (u := rng.random()) < p[0] else 1 if u < p[0] + p[1] else 2
                             for p in ps)
             own = _own_correct_counts(outcome, masks, everything)
+            for c in reached:
+                reached[c] += any(own[c:])
             if not any(own[c] for c in lower):
                 continue
             hits = _poisson_binomial([qs[i][j] for i, j in enumerate(outcome)])
@@ -294,14 +355,17 @@ def forecast_rows(ps, qs, rows, plan: dict, turnover: float, jackpot: float = 0.
         "per_100": round(100.0 * expected / cost, 1),
         "top_return": round(top_return, 2),
         "lower_return": {str(c): round(v, 2) for c, v in sorted(lower.items(), reverse=True)},
+        "at_least": {str(c): round(v / samples, 3) for c, v in sorted(reached.items(), reverse=True)},
     }
 
 
 def build_system(analysis, strategy: str, budget: float, plan: Optional[dict],
                  jackpot: float = 0.0, row_price: float = 1.0,
-                 value_weight: float = DEFAULT_VALUE_WEIGHT):
+                 value_weight: float = DEFAULT_VALUE_WEIGHT, min_distance: int = 1):
     """x5:s kupong på en FÖRBEREDD analys (`prepare`). `analysis.turnover` ska
-    redan vara prognosen för slutomsättningen."""
+    redan vara prognosen för slutomsättningen. `min_distance` = matcher som två
+    rader minst skiljer sig i; 1 är det ursprungliga radvalet, som testsystemen
+    utan egen inställning ligger kvar på."""
     from .builder import MatchPick, System, _prize_pools, _role, kappa_for
     turnover = float(analysis.turnover or 0.0)
     if not plan or turnover <= 0:
@@ -313,8 +377,9 @@ def build_system(analysis, strategy: str, budget: float, plan: Optional[dict],
     k = 2.0 * (1.0 - max(0.0, min(1.0, value_weight)))
     pools = _prize_pools(turnover, plan, jackpot)
     ps, qs = tables(analysis)
-    ranked = rank_rows(ps, qs, turnover / row_price, pools[n],
-                       kappa_for(getattr(analysis, "product", None), n), k, target)
+    ranked = select_rows(ps, qs, turnover / row_price, pools[n],
+                         kappa_for(getattr(analysis, "product", None), n), k, target,
+                         min_distance)
     rows = [list(row) for _score, _p, _win, row in ranked]
     forecast = system_forecast(analysis, rows, plan, turnover, jackpot, row_price)
     cost = round(len(rows) * row_price, 2)
@@ -330,11 +395,13 @@ def build_system(analysis, strategy: str, budget: float, plan: Optional[dict],
             f"väntat streck {100 * qs[i][j]:.0f} %)"))
     text = lambda v: f"{v:,.0f}".replace(",", " ")
     return System(
-        strategy=strategy, system_type="värderader", budget=budget, row_price=row_price,
-        num_rows=len(rows), cost=cost, picks=picks, rows=rows,
+        strategy=strategy, system_type="reducerat" if min_distance > 1 else "värderader",
+        budget=budget, row_price=row_price, num_rows=len(rows), cost=cost, picks=picks, rows=rows,
         rule=(f"Alla {text(3 ** n)} möjliga rader prövades. En rad väljs när den har god chans "
               "att gå in och få väntas dela potten. Sannolikheten kommer från oddsen, "
               "medvinnarna från strecken som de väntas se ut vid spelstopp."
+              + (f" Två rader skiljer sig alltid i minst {min_distance} matcher, så att "
+                 "kupongen inte hänger på några få spikar." if min_distance > 1 else "")
               + (f" Toppotten räknas som minst jackpoten, {text(jackpot)} kr."
                  if jackpot > 0 else "")),
         note=(f"{MODEL_VERSION}: väntat tillbaka {text(forecast['expected_return'])} kr på "

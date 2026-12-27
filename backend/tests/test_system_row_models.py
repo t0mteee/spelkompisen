@@ -65,6 +65,24 @@ class SystemRowModelTests(unittest.TestCase):
                 response = self._call(value_weight=weight)
             self.assertEqual(shown, "history" in response, weight)
 
+    def test_spread_rows_are_only_for_thirteen_matches(self) -> None:
+        with mock.patch("app.main._analyze", return_value=self._analysis()):
+            with self.assertRaises(main.HTTPException):
+                self._call(spread=True)
+        thirteen = self._analysis()
+        thirteen.matches = [None] * 13
+        built = SimpleNamespace(system_type="reducerat", prognos=None)
+        with (mock.patch("app.main._analyze", return_value=thirteen),
+              mock.patch("app.pool_v5.prepare", side_effect=lambda a: a),
+              mock.patch("app.pool_input_health.report", return_value={}),
+              mock.patch("app.pool_v5.build_system", return_value=built) as build,
+              mock.patch("app.main.system_to_dict", return_value={"num_rows": 512})):
+            response = self._call(spread=True, value_weight=0.75)
+            self.assertEqual(3, build.call_args.kwargs["min_distance"])
+            self.assertEqual(71, response["history"]["at_least"]["10"])
+            self._call(spread=False, value_weight=0.75)
+            self.assertEqual(1, build.call_args.kwargs["min_distance"])
+
     def test_hit_profile_forces_zero_weight(self) -> None:
         with (mock.patch("app.main._analyze", return_value=self._analysis()),
               mock.patch("app.pool_v5.build_system",

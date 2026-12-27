@@ -32,19 +32,27 @@ export function oneIn(p) {
 
 const range = ([a, b]) => (a === b ? `${a}` : `${Math.min(a, b)}–${Math.max(a, b)}`)
 
-// { chance, win, past } i klartext, eller null utan prognos.
+// { chance, ten, win, past } i klartext, eller null utan prognos. `ten` finns bara
+// på 13 matcher, där 10–12 rätt också betalar.
 export function promiseNumbers(prognos, history, nMatches) {
   if (!prognos || prognos.p_full == null) return null
+  const ten = prognos.at_least?.['10']
+  const seen = history?.at_least
   const omg = (history?.rounds || []).reduce((s, n) => s + n, 0).toLocaleString('sv-SE')
   return {
     chance: { value: pct1(prognos.p_full), note: oneIn(prognos.p_full), label: `chans till ${nMatches} rätt` },
+    ten: ten == null ? null : {
+      value: pct1(ten),
+      note: seen ? `i ${omg} gamla omgångar: ${seen['10']} av 100, minst 11 rätt ${seen['11']} av 100` : oneIn(ten),
+      label: 'chans till minst 10 rätt',
+    },
     win: {
       value: prognos.typical_win ? kr(prognos.typical_win) : '–',
       note: prognos.low_win && prognos.high_win
         ? `oftast ${kr(prognos.low_win)} till ${kr(prognos.high_win)}` : null,
-      label: 'typisk vinst då',
+      label: `typisk vinst vid ${nMatches} rätt`,
     },
-    past: history ? {
+    past: history?.utan_topp3 ? {
       // Utan de tre bästa omgångarna: enstaka storvinster avgör annars snittet.
       value: `${range(history.utan_topp3)} kr`,
       note: `per 100 kr på ${omg} gamla omgångar, utan de tre bästa (med dem ${range(history.per_100)})`,

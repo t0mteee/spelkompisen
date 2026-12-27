@@ -34,3 +34,19 @@ test('Större vinst erbjuds bara på 13 matcher och blir annars Standard', () =>
   assert.equal(strategyFor('säker', 8), 'säker')
   assert.equal(strategyFor(undefined, 13), 'medel')
 })
+
+const PER_GAME = [
+  { id: 'ev', matches: 8 }, { id: 'spridd', matches: 13 }, { id: 'tat', matches: 13 },
+  { id: 'math' }, { id: 'red', matches: 8 },
+]
+
+test('spridda rader är förvalet på 13 matcher och finns inte på Topptipset', () => {
+  assert.deepEqual(visibleSystemTypes(PER_GAME, 13).map((t) => t.id), ['spridd', 'tat', 'math'])
+  assert.deepEqual(visibleSystemTypes(PER_GAME, 8).map((t) => t.id), ['ev', 'math', 'red'])
+  // Ett sparat val från det andra spelet faller tillbaka på spelets förval.
+  assert.equal(restoredSysType('ev', PER_GAME, 13), 'spridd')
+  assert.equal(restoredSysType('red', PER_GAME, 13), 'spridd')
+  assert.equal(restoredSysType('tat', PER_GAME, 13), 'tat')
+  assert.equal(restoredSysType('tat', PER_GAME, 8), 'ev')
+  assert.equal(restoredSysType('math', PER_GAME, 13), 'math')
+})

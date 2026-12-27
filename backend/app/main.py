@@ -1647,14 +1647,20 @@ def system(product: str = "stryktipset",
            value_weight: float = 0.75,
            row_model: str = Query(
                "standard", pattern="^(standard|hit|row_shape_v1|portfolio_v1)$"),
-           complementary: bool = False):
-    """value_weight 0..1 = EV-/värdeskala: 0 = lågoddsare/favoriter (hög träffchans),
+           complementary: bool = False,
+           spread: bool = False):
+    """spread=true (bara värderader på 13 matcher): två rader skiljer sig alltid i
+    minst tre matcher, så att kupongen inte hänger på några få spikar.
+    value_weight 0..1 = EV-/värdeskala: 0 = lågoddsare/favoriter (hög träffchans),
     högre = mer värde/skräll (lägre chans, högre EV). sv_rsystem ger SvS R-system.
     ev=true rankar konkreta rader efter popularitetsjusterad EV (poolspels-optimal).
     complementary=true bygger dessutom en lika stor Kupong B med andra spikmatcher.
     row_model=hit låser värdevikten till 0; row_shape_v1 använder den
     förregistrerade Topptipsmodellen och låser värdevikten till 0,5."""
     a = _analyze(product, draw)
+    if spread and not (ev and row_model == "standard" and not complementary
+                       and len(a.matches) == 13):
+        raise HTTPException(400, "Spridda rader finns bara för 13 matcher.")
     if row_model != "standard" and not ev:
         raise HTTPException(400, "Radprofil kan bara användas med Värderader.")
     if row_model == "portfolio_v1" and (complementary or not 1 <= budget <= 512):
@@ -1730,7 +1736,8 @@ def system(product: str = "stryktipset",
             else:
                 s = pool_v5.build_system(
                     a, strategy, budget, plan, jp,
-                    row_price=a.row_price or 1.0, value_weight=vw)
+                    row_price=a.row_price or 1.0, value_weight=vw,
+                    min_distance=pool_v5.SPREAD_DISTANCE if spread else 1)
         elif ev_math:
             s = build_ev_math_system(
                 a, strategy, budget, row_price=a.row_price or 1.0,
@@ -1805,7 +1812,9 @@ def system(product: str = "stryktipset",
     response["row_model"] = row_model
     # Provet på gamla omgångar gäller radvalet, inte system byggda av hela tecken.
     # Det är gjort med Standard (värdevikt 0,75) och säger inget om andra vikter.
-    if (plan and response.get("num_rows") and s.system_type == "värderader"
+    if spread:
+        response["history"] = rad_mod.spread_history_for(vw, response["num_rows"])
+    elif (plan and response.get("num_rows") and s.system_type == "värderader"
             and abs(vw - pool_v5.DEFAULT_VALUE_WEIGHT) < 1e-9):
         response["history"] = rad_mod.history_for(
             len(market.matches), response["num_rows"])

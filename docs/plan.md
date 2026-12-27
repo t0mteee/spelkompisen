@@ -48,6 +48,14 @@ fortfarande gäller om inget annat står här).
   lyckade läsning (`pool_market_capture`), inte från senaste ändring av omsättningen. Den gamla
   mätningen hade gett 27 falska luckor på två veckor. Gränserna 45 och 15 min är oförändrade.
 
+**Nytt 2026-12-27 (Saman: systemen ska inte förlita sig på så många exakta rätt):**
+- **Spridda rader är förvalet på 13 matcher** (`pool_v5.select_rows`, avstånd 3): två rader
+  skiljer sig alltid i minst tre matcher. På 876 gamla omgångar gav 512 rader minst 10 rätt i
+  71 % i stället för 52 %, och högst 7 rätt i 2 % i stället för 13 %. Chansen till 13 rätt faller
+  till ungefär en tredjedel. "Täta rader" är det gamla radvalet. Topptipset är orört.
+- **`poolrad-v3`** och måndagsrundan räknar på samma kupong. Nytt testsystem `x5-b512-spridd`,
+  åtta system på Stryk/Europa. Underlag i `docs/poolmodell-x5.md`.
+
 **Mäts nu:** x5 löfte mot utfall (bedöms från 30 omgångar), kryssen (från 100 matcher),
 slutstrecksprognosen, jackpotregeln och spelrådens nivåer. Allt läses i måndagsrundan.
 

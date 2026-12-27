@@ -20,6 +20,9 @@ vecka även när vår kupong väntas förlora. Då säger rådet det, som "för 
 skull", i stället för samma "hoppa över" som en vanlig lördag. `round_value` är
 vad hela fältet får tillbaka per 100 kr (potterna delat med omsättningen), alltså
 snittspelarens väntade återbetalning. Trösklarna för vår egen kupong är orörda.
+
+poolrad-v3 (2026-12-27): på 13 matcher räknas rådet på det spridda radvalet, samma
+kupong som byggaren numera föreslår (`SPREAD_DISTANCE`). Trösklarna är orörda.
 """
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ from typing import Optional
 
 from . import pool_v5
 
-VERSION = "poolrad-v2"
+VERSION = "poolrad-v3"
 PLAY_PER_100 = 105.0
 SMALL_PER_100 = 90.0
 STANDARD_BUDGET = {"8": 256.0, "13": 512.0}
@@ -74,9 +77,39 @@ HISTORY = {
         39366: {"per_100": (77, 107), "utan_topp3": (68, 95), "traff": (29.5, 22.8), "vinst": (20073, 38384)}}},
 }
 
+# Det spridda radvalet på 13 matcher: så många av 100 gamla omgångar gav minst så
+# många rätt. 876 omgångar: 793 med tidiga odds, 83 med odds 20 min före stopp.
+# Yttersta nyckeln är värdevikten (0,75 = Standard, 0,5 = Säkrare).
+SPREAD_ROUNDS = 876
+SPREAD_HISTORY = {
+    0.75: {64: (39, 17, 4), 128: (48, 22, 5), 256: (60, 31, 8), 384: (67, 39, 10),
+           512: (71, 43, 12), 1024: (81, 55, 19), 2048: (90, 68, 28)},
+    0.5: {64: (44, 22, 5), 128: (55, 30, 7), 256: (68, 40, 11), 384: (76, 47, 14),
+          512: (80, 51, 17), 1024: (87, 62, 23), 2048: (94, 76, 30)},
+}
+
+
+def spread_history_for(value_weight: float, rows: int) -> Optional[dict]:
+    """Andel gamla omgångar med minst 10, 11 och 12 rätt för en lika stor spridd
+    kupong. None när vikten eller en liknande storlek inte är prövad."""
+    table = SPREAD_HISTORY.get(round(value_weight, 3))
+    if not table or rows <= 0:
+        return None
+    size = min(table, key=lambda s: abs(math.log(s / rows)))
+    if max(size / rows, rows / size) > 1.5:
+        return None
+    return {"rows": size, "rounds": [SPREAD_ROUNDS],
+            "at_least": dict(zip(("10", "11", "12"), table[size]))}
+
+
+def distance_for(n_matches: int) -> int:
+    """Radavståndet i förslaget: bara 13-matchsspelen betalar för 10–12 rätt."""
+    return pool_v5.SPREAD_DISTANCE if n_matches == 13 else 1
+
 
 def history_for(n_matches: int, rows: int) -> Optional[dict]:
-    """Närmaste prövade systemstorlek (på log-skala), eller None."""
+    """Närmaste prövade systemstorlek (på log-skala), eller None. Gäller de täta
+    raderna (minst en match mellan två rader)."""
     if rows <= 0:
         return None
     fam = pool_v5.family(n_matches)
@@ -115,8 +148,8 @@ def _text(level: str, forecast: Optional[dict], fam: str, jackpot: float) -> str
     if level == "saknas" or not forecast:
         return "Odds eller omsättning saknas för omgången."
     back = f"Modellen väntar sig {forecast['per_100']:.0f} kr tillbaka per 100 kr"
-    chance = 100.0 * forecast["p_full"]
     if fam == "8":
+        chance = 100.0 * forecast["p_full"]
         why = {"spela": "folket har streckat ovanligt fel",
                "litet": "strecken ger lite extra, håll nere insatsen",
                "avsta": "strecken ligger för nära oddsen för att ge något extra"}[level]
@@ -127,9 +160,14 @@ def _text(level: str, forecast: Optional[dict], fam: str, jackpot: float) -> str
            if level == "litet" and jackpot > 0 else
            "strecken ligger ovanligt fel" if level == "litet" else
            "för lite för spelets låga återbetalning")
-    odds = f"{chance:.1f}".replace(".", ",")
-    return (f"{back}: {why}. Chans till 13 rätt med 512 kr: {odds} %, "
+    return (f"{back}: {why}. {_chances(forecast)}, "
             "alltså för nöjes skull eller i ett andelsspel.")
+
+
+def _chances(forecast: dict) -> str:
+    full = f"{100.0 * forecast['p_full']:.1f}".replace(".", ",")
+    ten = 100.0 * forecast["at_least"]["10"]
+    return f"Med 512 kr: {ten:.0f} % chans till minst 10 rätt och {full} % till 13 rätt"
 
 
 def advise(analysis, plan: Optional[dict], turnover: float, jackpot: float = 0.0,
@@ -146,17 +184,17 @@ def advise(analysis, plan: Optional[dict], turnover: float, jackpot: float = 0.0
         prepared = pool_v5.prepare(analysis, minutes)
         prepared.turnover = turnover
         forecast = pool_v5.build_system(
-            prepared, "medel", budget, plan, jackpot, row_price).prognos
+            prepared, "medel", budget, plan, jackpot, row_price,
+            min_distance=distance_for(n)).prognos
     level = level_for(forecast["per_100"] if forecast else None, fam)
     text = _text(level, forecast, fam, jackpot)
     value, normal = round_values(plan, turnover, jackpot)
     lifted = fam == "13" and value is not None and value - normal >= JACKPOT_LIFT
     if lifted and level == "avsta":
         level = "noje"
-        chance = f"{100.0 * forecast['p_full']:.1f}".replace(".", ",")
         text = (f"{_jackpot_text(value, normal)}. Vår kupong väntas ge "
                 f"{forecast['per_100']:.0f} kr, så räkna med att förlora i längden och håll "
-                f"insatsen liten. Chans till 13 rätt med 512 kr: {chance} %.")
+                f"insatsen liten. {_chances(forecast)}.")
     leaning = level
     preliminary = minutes > PRELIMINARY_MIN
     if preliminary and level != "saknas":
@@ -178,5 +216,6 @@ def advise(analysis, plan: Optional[dict], turnover: float, jackpot: float = 0.0
         "preliminary": preliminary,
         "build_now": 0 < minutes <= BUILD_WINDOW_MIN,
         "thresholds": {"spela": PLAY_PER_100, "litet": SMALL_PER_100},
-        "prognos": forecast, "history": history_for(n, int(budget / row_price)),
+        "prognos": forecast, "history": (spread_history_for(pool_v5.DEFAULT_VALUE_WEIGHT, int(budget / row_price))
+                    if distance_for(n) > 1 else history_for(n, int(budget / row_price))),
     }

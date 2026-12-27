@@ -126,7 +126,7 @@ class PoolHealthTests(unittest.TestCase):
             self.store, now=NOW, products=("stryktipset",))
         freezes = [i for i in rep["issues"] if i["kind"] == "freeze_incomplete"]
         self.assertEqual(1, len(freezes))
-        self.assertIn("h3 har 0/7", freezes[0]["message"])   # x5: fem storlekar, säkrare, djärvare
+        self.assertIn("h3 har 0/8", freezes[0]["message"])   # x5: fem storlekar, säkrare, djärvare, spridda
         # Försöksserierna är avslutade: inga egna larm (2026-12-22).
         self.assertFalse([i for i in rep["issues"]
                           if i["kind"].endswith("_freeze_incomplete")])

@@ -693,7 +693,7 @@ function PoolV3() {
   // Ett sparat dolt val (Färgreducering, Egen reducering, R-system) börjar om
   // på Värderader. Radprofil, två kuponger och värdereglaget erbjuds inte
   // längre: varje bygge är Standard med värdevikten låst.
-  const [sysType, setSysType] = useState(
+  const [chosenSysType, setSysType] = useState(
     () => restoredSysType(saved.sysType, [...SYSTEM_BASE, ...SYSTEM_SVS]))
   const [picks, setPicks] = useState(saved.picks || {})
   const [pickRows, setPickRows] = useState(saved.pickRows || null)
@@ -709,7 +709,7 @@ function PoolV3() {
   const [building, setBuilding] = useState(false)
   const buildSequence = useRef(0)
   useEffect(() => { buildSequence.current += 1 },
-    [product, draw, chosenStrategy, budget, sysType])
+    [product, draw, chosenStrategy, budget, chosenSysType])
   // Varje omladdning får ett löpnummer. Ett sent svar från föregående
   // omgång får aldrig skriva över analys, rörelse eller pott för den som nu
   // är vald — särskilt jackpotten går direkt in i både ROI och radbyggaren.
@@ -811,12 +811,12 @@ function PoolV3() {
   useEffect(() => {
     try {
       localStorage.setItem('svs_state', JSON.stringify({
-        group: game, product, draw, picks, strategy: chosenStrategy, budget, sysType,
+        group: game, product, draw, picks, strategy: chosenStrategy, budget, sysType: chosenSysType,
         couponVariant, couponModel, couponValueWeight,
         pickRows: pickRows && pickRows.length <= 2048 ? pickRows : null,
       }))
     } catch { /* ok */ }
-  }, [game, product, draw, picks, pickRows, chosenStrategy, budget, sysType,
+  }, [game, product, draw, picks, pickRows, chosenStrategy, budget, chosenSysType,
     couponVariant, couponModel, couponValueWeight])
 
   const toggleSign = (ev, sign) => {
@@ -868,8 +868,9 @@ function PoolV3() {
   }
 
   const nMatches = analysis?.matches?.length || 0
-  const systemTypes = visibleSystemTypes(
-    nMatches === 13 ? [...SYSTEM_BASE, ...SYSTEM_SVS] : SYSTEM_BASE)
+  const allTypes = nMatches === 13 ? [...SYSTEM_BASE, ...SYSTEM_SVS] : SYSTEM_BASE
+  const systemTypes = visibleSystemTypes(allTypes, nMatches)
+  const sysType = restoredSysType(chosenSysType, allTypes, nMatches)
   const strategy = strategyFor(chosenStrategy, nMatches)
   const effectiveValueWeight = valueWeightFor(strategy)
   const budgetIdx = BUDGET_STOPS.reduce((best, v, i) =>
@@ -894,7 +895,7 @@ function PoolV3() {
     const selectionSequence = loadSequence.current
     setErr(null)
     try {
-      let q = (systemTypes.find((t) => t.id === sysType) || SYSTEM_BASE[0]).q
+      let q = systemTypes.find((t) => t.id === sysType).q
       if (q.endsWith('guarantee=')) q += Math.max(1, nMatches - 1)
       const vw = effectiveValueWeight / 100
       const jp = currentPayouts?.jackpot != null

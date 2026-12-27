@@ -145,6 +145,51 @@ raderna med extrema skrällar: insatsen kom tillbaka i 2,9 % av fallen i ställe
 värdet vilar på rader där modellen är minst prövad. Det används inte. Raderna "liknande system har gett" visas bara för Standard, eftersom
 det är Standard som är prövat.
 
+## Spridda rader på 13 matcher (förval i byggaren sedan 2026-12-27)
+
+Samans invändning efter omgång 4985: systemet hänger på för många exakta rätt. Det stämde.
+De bästa raderna var för sig är nästan kopior av varandra. I 512 rader hade i snitt 3,8
+matcher samma tecken på minst 95 % av raderna, och i det gamla Reducerat 5,8. Den spelade
+kupongen på 4985 hade fyra sådana matcher och alla fyra missade, så 10 rätt var uteslutet.
+
+`pool_v5.select_rows(..., distance=3)` tar fortfarande raderna i rangordning men hoppar över
+varje rad som skiljer sig från en redan vald rad i färre än tre matcher. Modellen, vikterna
+och rangordningen är desamma. Prövat på 876 omgångar (793 med tidiga odds, 83 med odds 20 min
+före stopp), 512 rader, Standard (k = 0,5):
+
+| | Täta rader | Avstånd 2 | Avstånd 3 | Gamla Reducerat |
+|---|---|---|---|---|
+| Minst 10 rätt | 52 % | 57 % | **71 %** | 60 % |
+| Minst 11 rätt | 29 % | 32 % | **43 %** | 35 % |
+| Minst 12 rätt | 9,9 % | 12,3 % | **12,1 %** | 13,8 % |
+| 13 rätt, fick / väntat | 14 / 18,5 | 11 / 11,9 | **8 / 5,5** | 20 / – |
+| Högst 7 rätt | 12,9 % | 8,7 % | **2,4 %** | 6,2 % |
+| Matcher med ett tecken på minst 95 % | 3,8 | 2,5 | **1,0** | 5,8 |
+| Insatsen tillbaka eller mer | 7,4 % | 8,2 % | **9,0 %** | 7,5 % |
+| Per 100 kr (utan tre bästa) | 61 (33) | 64 (51) | **85 (42)** | 45 (35) |
+
+Minst 10 och minst 11 rätt blev vanligare vid alla åtta prövade storlekar, 64–5 000 rader, för
+både Standard och Säkrare. Modellens egen chans stämde: 74 % mot 70 % för minst 10 rätt på de
+793 omgångarna och 76 % mot 76 % på de 83. **Priset är chansen till 13 rätt**, som faller till
+ungefär en tredjedel (väntat 0,6 i stället för 2,1 % i provet). Skillnaden i kronor avgörs av
+få omgångar och är inte belagd. På omgång 4985 hade kupongen fått 8 rätt i stället för 7 och
+fortfarande 0 kr.
+
+Två andra sätt prövades. Ett tak för hur stor andel av raderna ett tecken får ha gav färre av
+allt (minst 10 rätt på 27 % av de 83 omgångarna vid tak 80 %), eftersom det tvingar in flera skrällar på samma rad.
+Avstånd 2 ger en klart mindre effekt.
+
+Topptipset betalar bara för 8 rätt. Där sänker spridningen bara chansen, så radvalet är orört.
+
+- **Byggaren:** `spread=true` i `/api/system`. "Täta rader" är det gamla radvalet. Det gamla
+  Reducerat erbjuds bara på Topptipset.
+- **Spelrådet:** `poolrad-v3` räknar på den spridda kupongen på 13 matcher. Trösklarna är orörda.
+- **Testsystem:** `x5-b512-spridd`, från 2026-12-27. De äldre nycklarna har kvar sitt radval.
+- **Måndagsrundan:** facit för råden, jämförelsen med spelade kuponger och omspelet använder
+  den spridda kupongen på 13 matcher.
+
+Större vinst (k = 0,4) har inte prövats spridd på gamla omgångar, så där visas ingen historik.
+
 ## Testsystemen
 
 | Nyckel | Spel | Vad |
@@ -153,6 +198,7 @@ det är Standard som är prövat.
 | `x5-b512` | alla | dubbel insats |
 | `x5-b256-sakrare` | Topptipset | värdevikt 0,5 |
 | `x4-b256-medel` | Topptipset | gamla modellen, referens |
+| `x5-b512-spridd` | Stryk/Europa | appens förslag: minst tre matcher mellan två rader, från 2026-12-27 |
 | `x5-b512-djarvare` | Stryk/Europa | värdevikt 0,85, från 2026-12-26 |
 | `x5-b5000`, `x5-b5000-sakrare` | Stryk/Europa | andelsspel |
 | `x5-b20000`, `x5-b39366` | Stryk/Europa | andelsspel, max |

@@ -20,14 +20,14 @@ export function SpelRadCard({ rad }) {
   )
 }
 
-// Tre siffror för ett förslag: chansen, vinsten och vad liknande system gett.
+// Siffrorna för ett förslag: chanserna, vinsten och vad liknande system gett.
 export function SystemPromise({ sys, nMatches }) {
   const n = promiseNumbers(sys?.prognos, sys?.history, nMatches)
   if (!n) return null
   return (
     <div className="promise">
       <div className="promise-grid">
-        {[n.chance, n.win, n.past].filter(Boolean).map((item) => (
+        {[n.ten, n.chance, n.win, n.past].filter(Boolean).map((item) => (
           <div key={item.label}>
             <span>{item.label}</span><b>{item.value}</b>
             {item.note && <small>{item.note}</small>}

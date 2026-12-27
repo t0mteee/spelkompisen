@@ -115,6 +115,35 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(a.prognos, b.prognos)
         self.assertEqual({"10", "11", "12"}, set(a.prognos["lower_return"]))
 
+    def test_spridda_rader_skiljer_sig_i_minst_tre_matcher(self):
+        prepared = pool_v5.prepare(analysis(13), 20)
+        tight, spread = (pool_v5.build_system(prepared, "medel", 256, PLAN13, min_distance=d)
+                         for d in (1, 3))
+        self.assertEqual(256, spread.num_rows)
+        self.assertEqual("reducerat", spread.system_type)
+        self.assertTrue(all(sum(x != y for x, y in zip(a, b)) >= 3
+                            for a, b in itertools.combinations(spread.rows, 2)))
+        # Bästa raden är alltid med, men färre matcher låses på ett enda tecken.
+        self.assertEqual(tight.rows[0], spread.rows[0])
+        locked = lambda s: sum(len({r[i] for r in s.rows}) == 1 for i in range(13))
+        self.assertLess(locked(spread), max(1, locked(tight)))
+        self.assertGreater(spread.prognos["at_least"]["10"], tight.prognos["at_least"]["10"])
+        self.assertLess(spread.prognos["p_full"], tight.prognos["p_full"])
+
+    def test_spridningen_foljer_rangordningen_exakt(self):
+        ps, qs = pool_v5.tables(pool_v5.prepare(analysis(), 20))
+        args = (ps, qs, 1e6, 7e5, 1.038, 0.5)
+        got = [r[3] for r in pool_v5.select_rows(*args, 40, 3)]
+        want = []
+        for *_rest, row in pool_v5.rank_rows(*args, 3 ** 8):
+            if len(want) < 40 and all(sum(a != b for a, b in zip(row, w)) >= 3 for w in want):
+                want.append(row)
+        self.assertEqual(want, got)
+        # Fler rader än avståndet tillåter ger de som finns, inte en evig slinga.
+        self.assertLess(len(pool_v5.select_rows(*args, 3000, 3)), 3000)
+        self.assertEqual([r[3] for r in pool_v5.rank_rows(*args, 40)],
+                         [r[3] for r in pool_v5.select_rows(*args, 40)])
+
     def test_utan_omsattning_eller_plan_byggs_inget(self):
         prepared = pool_v5.prepare(analysis(), 20)
         with self.assertRaises(ValueError):
@@ -183,6 +212,28 @@ class AdviceTests(unittest.TestCase):
         for match in a.matches[:3]:
             match.prob_source = "streck"
         self.assertEqual("saknas", pool_rad.advise(a, PLAN8, 1e6, now=NOW)["level"])
+
+    def test_radet_pa_13_matcher_raknas_pa_den_spridda_kupongen(self):
+        fair = [(56, 26, 18), (38, 30, 32)]
+        out = pool_rad.advise(analysis(13, streck=fair), PLAN13, 30e6, now=NOW)
+        prepared = pool_v5.prepare(analysis(13, streck=fair), 20)
+        prepared.turnover = 30e6
+        spread = pool_v5.build_system(prepared, "medel", 512, PLAN13, min_distance=3)
+        self.assertEqual(spread.prognos, out["prognos"])
+        self.assertIn("minst 10 rätt", out["text"])
+        self.assertEqual(1, pool_rad.distance_for(8))
+
+    def test_spridd_historik_bara_for_provade_vikter_och_storlekar(self):
+        self.assertEqual({"10": 71, "11": 43, "12": 12},
+                         pool_rad.spread_history_for(0.75, 512)["at_least"])
+        self.assertEqual(384, pool_rad.spread_history_for(0.5, 400)["rows"])
+        for weight, rows in ((0.8, 512), (0.75, 16), (0.75, 5000), (0.75, 0)):
+            self.assertIsNone(pool_rad.spread_history_for(weight, rows))
+
+    def test_det_spridda_testsystemet_ar_en_egen_nyckel(self):
+        from app import pool_system_ledger as psl
+        with_distance = {c["key"]: c["min_distance"] for c in psl.X5_CONFIGS if "min_distance" in c}
+        self.assertEqual({psl.SPREAD_KEY_13: 3}, with_distance)
 
     def test_historiken_valjer_narmaste_storlek(self):
         self.assertEqual(256, pool_rad.history_for(8, 243)["rows"])

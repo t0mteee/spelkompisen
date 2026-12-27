@@ -8,9 +8,13 @@ export function BuilderGuide() {
       in oftare men betalar mindre och ger lite sämre på sikt. <b>Större vinst</b> finns på
       13 matcher: den tar fler rader som få andra har, så 13 rätt kommer mer sällan men
       betalar mer.</p>
-    <p><b>Värderader</b> är utgångsläget. <b>Reducerat</b> och <b>Matematiskt</b> utgår från
-      hela tecken i stället för rader. De är lätta att överblicka men kostar mer för
-      samma chans.</p>
+    <p>På 13 matcher är <b>spridda rader</b> utgångsläget: två rader skiljer sig alltid i
+      minst tre matcher, så kupongen klarar att några favoriter missar. Du får oftare 10, 11
+      och 12 rätt men mer sällan 13. <b>Täta rader</b> gör tvärtom och lägger ofta samma
+      tecken på nästan alla rader i fyra matcher.</p>
+    <p>Topptipset betalar bara för 8 rätt, så där hjälper det inte att sprida raderna.
+      <b> Värderader</b> är utgångsläget. <b>Reducerat</b> och <b>Matematiskt</b> utgår från
+      hela tecken och kostar mer för samma chans.</p>
     <p>Bygg helst den sista timmen före stopp. Då ligger strecken nära slutläget.</p>
   </details>
 }

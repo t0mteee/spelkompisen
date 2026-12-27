@@ -1,5 +1,6 @@
 // Byggarens synliga val (beslut koordinatorn-2026-10-18-stada-byggaren-2, val 0):
-// Värderader (förval), Reducerat och Matematiskt. Färgreducering, Egen
+// Värderader (förval), Reducerat och Matematiskt. Sedan 2026-12-27 är förvalet på
+// 13 matcher spridda rader, och det gamla Reducerat finns bara på Topptipset. Färgreducering, Egen
 // reducering och Svenska Spels R-system bär `hidden` i App.jsx; radprofilerna
 // Träffsäkrare/Radform v1/Täckningstest v1 och Två kompletterande kuponger
 // erbjuds inte längre. Backend bygger dem fortfarande, och historiska kuponger
@@ -19,12 +20,16 @@ export const strategiesFor = (nMatches) =>
 export const strategyFor = (chosen, nMatches) =>
   (strategiesFor(nMatches).includes(chosen) ? chosen : 'medel')
 
-export function visibleSystemTypes(types) {
-  return types.filter((type) => !type.hidden)
+// Synliga typer, i ordning. Med `nMatches` bara de som finns för spelet; en typ
+// utan `matches` finns överallt.
+export function visibleSystemTypes(types, nMatches = null) {
+  return types.filter((type) => !type.hidden
+    && (nMatches == null || type.matches == null || type.matches === nMatches))
 }
 
-// Ett sparat dolt val (eller ett okänt id) börjar om på första synliga typen.
-export function restoredSysType(savedId, types) {
-  const visible = visibleSystemTypes(types)
+// Valet som gäller för omgången. Ett dolt eller okänt val, eller ett som inte
+// finns för spelet, blir första synliga typen.
+export function restoredSysType(savedId, types, nMatches = null) {
+  const visible = visibleSystemTypes(types, nMatches)
   return visible.some((type) => type.id === savedId) ? savedId : visible[0]?.id
 }

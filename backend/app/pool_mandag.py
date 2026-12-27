@@ -26,8 +26,8 @@ from typing import Optional
 from . import pool_rad, pool_v5
 from .analysis import _normalize_odds
 from .builder import _prize_pools, kappa_for
-from .pool_system_ledger import (EIGHT_MATCH_PRODUCTS, X4_REFERENCE_KEY, X5_CONFIGS,
-                                 _iso, _parse, _prize_plan)
+from .pool_system_ledger import (EIGHT_MATCH_PRODUCTS, SPREAD_KEY_13, X4_REFERENCE_KEY,
+                                 X5_CONFIGS, _iso, _parse, _prize_plan)
 from .svenskaspel import family_of
 
 VERSION = "mandag-v1"
@@ -40,6 +40,8 @@ REPLAY_MINUTES = 20
 REPLAY_K = (0.25, 0.5, 0.75, 1.0)
 REPLAY_ROWS = {"8": 256, "13": 512}
 FIRST_X5 = "2026-12-22T00:00:00Z"
+# Testsystemet som är samma kupong som appens förslag och spelråd.
+STANDARD_KEY = {"8": "x5-b256", "13": SPREAD_KEY_13}
 
 
 def _fam(product: str) -> str:
@@ -109,7 +111,7 @@ def advice_outcome(store, since: Optional[str] = None) -> list[dict]:
             "WHERE l.horizon='m20' AND l.timely=1 AND l.payout_complete=1 AND l.frozen_at>=?",
             (since or FIRST_X5,)):
         fam = _fam(product)
-        if key != f"x5-b{REPLAY_ROWS[fam]}":
+        if key != STANDARD_KEY[fam]:
             continue
         level = pool_rad.level_for(100.0 * expected / cost, fam)
         g = out.setdefault((fam, level), {
@@ -143,7 +145,7 @@ def played(store, since: str, until: str) -> dict:
         reference = store.conn.execute(
             "SELECT payout_kr, cost_kr FROM pool_system_ledger WHERE product=? AND draw_number=? "
             "AND horizon='m20' AND config_key=? AND payout_complete=1",
-            (product, draw, f"x5-b{REPLAY_ROWS[fam]}")).fetchone()
+            (product, draw, STANDARD_KEY[fam])).fetchone()
         coupons.append({"product": product, "draw_number": draw, "rows": rows, "cost": cost,
                         "payout": payout, "best": best, "close": close,
                         "settled": bool(complete),
@@ -317,8 +319,8 @@ def replay_round(store, product: str, draw: int, close_iso: str, sale: float,
     for a, models in zip(arms, early):
         k = a["k"]
         ps, qs = [m["p"] for m in models], [m["q_final"] for m in models]
-        ranked = pool_v5.rank_rows(ps, qs, sale, pools[top], kappa_for(product, top), k,
-                                   a["n"] or REPLAY_ROWS[fam])
+        ranked = pool_v5.select_rows(ps, qs, sale, pools[top], kappa_for(product, top), k,
+                                     a["n"] or REPLAY_ROWS[fam], pool_rad.distance_for(top))
         rows = [r[3] for r in ranked]
         names = {"product": product, "draw_number": draw}
         promised = pool_v5.forecast_rows(ps, qs, rows, plan, sale, jackpot, samples=500, **names)
